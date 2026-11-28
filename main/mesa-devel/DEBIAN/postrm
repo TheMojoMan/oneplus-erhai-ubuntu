@@ -1,0 +1,62 @@
+#!/bin/bash
+# mesa-devel postrm -- when the meta goes away, hand the six Mesa packages back
+# to Ubuntu (26.10).
+#
+# WHY DEFERRED: this runs inside the dpkg run apt started, with apt and dpkg
+# locks held -- a nested apt-get would sit there until it times out.  prerm has
+# staged the helper in /run; start that as a transient systemd unit a few
+# seconds later (same mechanism as oneplus-erhai-waydroid-installer's postinst).
+# The unit waits on the lock itself (DPkg::Lock::Timeout=600).
+#
+# 26.10 only: that release boots stock Mesa fine.  On 26.04 the erhai Mesa IS
+# the Adreno 830 driver, so the automatic rollback refuses there and says how
+# to override it.
+#
+# Never fatal: a failure here must not abort the package removal.
+set -e
+
+case "${1:-}" in
+	remove|purge) ;;
+	*) exit 0 ;;
+esac
+
+SIX="libgbm1 mesa-libgallium libgl1-mesa-dri libglx-mesa0 libegl-mesa0 mesa-vulkan-drivers"
+
+# nothing of ours installed -> plain removal, nothing to give back
+OURS=0
+for p in $SIX; do
+	v="$(dpkg-query -W -f='${Version}' "$p" 2>/dev/null || true)"
+	case "$v" in
+		*erhai*) OURS=1 ;;
+	esac
+done
+[ "$OURS" = 1 ] || exit 0
+
+REL=""
+[ -r /etc/os-release ] && REL="$(. /etc/os-release; printf '%s' "${VERSION_ID:-}")"
+if [ "$REL" != "26.10" ]; then
+	echo "mesa-devel: the erhai Mesa stays installed"
+	echo "  the stock-Mesa rollback is implemented for 26.10 only"
+	echo "  override by hand: sudo erhai-mesa-devel-restore.sh --force"
+	exit 0
+fi
+
+STAGED=/run/erhai-mesa-devel-restore
+if [ -x "$STAGED" ] && [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1; then
+	if systemd-run --quiet --collect --unit=erhai-mesa-devel-restore \
+		--description="return mesa-devel's six Mesa packages to Ubuntu" \
+		--on-active=5 "$STAGED"; then
+		echo "mesa-devel: the six Mesa packages go back to Ubuntu's versions in a few seconds"
+		echo "  progress: journalctl -u erhai-mesa-devel-restore"
+		echo "  re-login needed before the session uses them"
+		exit 0
+	fi
+fi
+
+echo "mesa-devel: could not schedule the Mesa rollback automatically"
+if [ -x "$STAGED" ]; then
+	echo "  run it by hand:  sudo $STAGED"
+else
+	echo "  reinstall this package, then:  sudo erhai-mesa-devel-restore.sh"
+fi
+exit 0

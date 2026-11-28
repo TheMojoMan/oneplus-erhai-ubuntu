@@ -6,12 +6,20 @@ Architecture: all
 Multi-Arch: foreign
 Maintainer: TheMojoMan <themojoman@gmx.net>
 Depends: libgbm1 (>= 27.0.0~devel.git234733.g8df830aa844-1erhai1), mesa-libgallium (>= 27.0.0~devel.git234733.g8df830aa844-1erhai1), libgl1-mesa-dri (>= 27.0.0~devel.git234733.g8df830aa844-1erhai1), libglx-mesa0 (>= 27.0.0~devel.git234733.g8df830aa844-1erhai1), libegl-mesa0 (>= 27.0.0~devel.git234733.g8df830aa844-1erhai1), mesa-vulkan-drivers (>= 27.0.0~devel.git234733.g8df830aa844-1erhai1)
-Installed-Size: 0
+Installed-Size: 24
 Description: erhai Mesa development build (meta package)
  One name that pulls in the erhai Mesa /usr replacement -- the six
  Ubuntu-named packages libgbm1, mesa-libgallium, libgl1-mesa-dri,
  libglx-mesa0, libegl-mesa0 and mesa-vulkan-drivers rebuilt from mesa git
  for the Adreno 830 in the OnePlus Pad 3 (erhai).
+ .
+ Removal is the rollback: on Ubuntu 26.10 the postrm downgrades those six
+ back to the versions Ubuntu's archive offers (a few seconds later, from a
+ transient systemd unit, because apt holds the dpkg lock during removal)
+ and prints the re-login note.  On 26.04, where the stock Mesa cannot drive
+ the Adreno 830, the automatic rollback refuses; the helper
+ /usr/local/sbin/erhai-mesa-devel-restore.sh does the same job by hand, with
+ --force on a release other than 26.10.
  .
  The six packages keep Ubuntu's names on purpose: libglx0/libegl1 hard-depend
  on them and their runtime siblings are pinned with exact "=" versions, so a

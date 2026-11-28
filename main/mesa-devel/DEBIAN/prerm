@@ -1,0 +1,25 @@
+#!/bin/bash
+# mesa-devel prerm -- stage the Mesa rollback helper where it outlives this
+# package's own removal.
+#
+# dpkg deletes the payload BEFORE postrm runs, so a postrm that scheduled
+# /usr/local/sbin/erhai-mesa-devel-restore.sh by path would start a missing
+# file 5 s later.  prerm runs first -- copy the helper to /run (tmpfs, root
+# only) and postrm starts that copy.  Keeping a copy in /run also means a
+# rollback that fails (offline apt, lock timeout) can be re-run by hand until
+# the next boot.
+#
+# Only on real removal: an upgrade must not leave a stale copy armed.
+set -e
+
+case "${1:-}" in
+	remove|purge) ;;
+	*) exit 0 ;;
+esac
+
+HELPER=/usr/local/sbin/erhai-mesa-devel-restore.sh
+[ -x "$HELPER" ] || exit 0
+install -d -m 0755 /run
+cp -f "$HELPER" /run/erhai-mesa-devel-restore
+chmod 0755 /run/erhai-mesa-devel-restore
+exit 0

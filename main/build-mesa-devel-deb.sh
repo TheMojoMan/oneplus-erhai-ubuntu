@@ -4,11 +4,13 @@
 #   ./build-mesa-devel-deb.sh            -> debs/mesa-devel_<gen>_all.deb
 #   NO_PPA=1 ./build-mesa-devel-deb.sh   -> keep it local (no ppa_copy)
 #
-# WHAT IT IS: mesa-devel carries no payload.  It is the single name that pulls
-# in the erhai Mesa /usr replacement -- the six Ubuntu-named packages built per
-# release by resolute|stonking/build-mesa-usr-debs.sh -- with a version floor,
-# not an exact "=", so the SAME meta package is installable on 26.04 and 26.10
-# and apt still refuses it on a release that has no erhai Mesa generation.
+# WHAT IT IS: mesa-devel is the single name that pulls in the erhai Mesa /usr
+# replacement -- the six Ubuntu-named packages built per release by
+# resolute|stonking/build-mesa-usr-debs.sh -- with a version floor, not an exact
+# "=", so the SAME meta package is installable on 26.04 and 26.10 and apt still
+# refuses it on a release that has no erhai Mesa generation.  Its only payload
+# is the removal helper (usr/local/sbin/erhai-mesa-devel-restore.sh): removing
+# the meta downgrades the six back to Ubuntu's Mesa on 26.10.
 #
 # VERSION: mirrors the Mesa generation (e.g. 27.0.0~devel.git234733.g8df830aa844-1erhai1)
 # taken from the per-suite staging controls, so a mesa refresh always rebuilds
@@ -16,6 +18,10 @@
 # meta installable on both releases when the suites are built at different
 # commits (an unpublished, newer set must never raise the floor above what the
 # other release has).
+#
+# TEST BUILD: MESA_TEST=-test-01 appends the suffix to the package version only
+# (the Depends floor keeps the released generation), so an owner test build can
+# be installed over the released one without becoming a publish candidate.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -42,13 +48,29 @@ GEN="${MESA_GEN:-$GEN}"
 	exit 1
 }
 
-sed -i "s/^Version: .*/Version: $GEN/" "$SRC/DEBIAN/control"
+TESTSUF="${MESA_TEST:-}"
+case "$TESTSUF" in
+	""|-[0-9A-Za-z]*) ;;
+	*) echo "FATAL: MESA_TEST must be empty or '-<suffix>' (got '$TESTSUF')" >&2; exit 1 ;;
+esac
+VER="$GEN$TESTSUF"
+
+# honest size + a real md5sums manifest (dpkg -V verifies the helper)
+size="$(du -sk --exclude=DEBIAN "$SRC" | cut -f1)"
+sed -i "s/^Installed-Size: .*/Installed-Size: $size/" "$SRC/DEBIAN/control"
+sed -i "s/^Version: .*/Version: $VER/" "$SRC/DEBIAN/control"
 sed -i "s/(>= [^)]*)/(>= $GEN)/g" "$SRC/DEBIAN/control"
 rm -f "$SRC/DEBIAN/md5sums"
-: > "$SRC/DEBIAN/md5sums"
+( cd "$SRC" \
+  && find . -path ./DEBIAN -prune -o -type f -print0 \
+  | sed -z 's|^\./||' \
+  | sort -z \
+  | xargs -0 -r md5sum > DEBIAN/md5sums )
 chmod 644 "$SRC/DEBIAN/control" "$SRC/DEBIAN/md5sums"
+chmod 755 "$SRC/DEBIAN/prerm" "$SRC/DEBIAN/postrm" \
+	"$SRC/usr/local/sbin/erhai-mesa-devel-restore.sh"
 
-OUT="$DEB_DIR/${PKG}_${GEN}_all.deb"
+OUT="$DEB_DIR/${PKG}_${VER}_all.deb"
 fakeroot dpkg-deb --build --root-owner-group "$SRC" "$OUT"
 echo "built $OUT"
 dpkg-deb --info "$OUT" | sed -n '1,12p'

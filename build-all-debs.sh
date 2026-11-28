@@ -24,7 +24,8 @@
 #   build-mesa-deb.sh        oneplus-erhai-mesa (from oneplus-erhai-mesa/;
 #                            refresh the payload with ./update-mesa.sh first)
 #   build-mesa-devel-deb.sh  mesa-devel (release-independent meta package that
-#                            pulls in the six Mesa /usr replacement debs)
+#                            pulls in the six Mesa /usr replacement debs; removing
+#                            it downgrades them back to Ubuntu's Mesa on 26.10)
 #   build-linux-deb.sh       oneplus-erhai-linux (repacks the committed 7.3
 #                            payload snapshot -- NO kernel compile)
 #   build-npu-deb.sh         oneplus-erhai-npu (NPU/HTP workload layer)
