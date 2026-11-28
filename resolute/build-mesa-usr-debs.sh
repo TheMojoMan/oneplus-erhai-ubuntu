@@ -36,7 +36,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
-ROOT="$(cd "$HERE/../../.." && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
 STAGE="${MESA_USR_STAGE:-$HERE/oneplus-erhai-mesa}"
 PAYLOAD="$STAGE/usr"
 OUT="${MESA_USR_OUT:-$HERE/debs}"
@@ -256,9 +256,13 @@ Description: shared infrastructure for Mesa drivers (erhai, from git)
 EOF
 
 mkdir -p "$OUT/libgl1-mesa-dri/DEBIAN"
-# 26.04 keeps share/drirc.d/00-lavapipe-defaults.conf in libgl1-mesa-dri, 26.10
-# keeps it in mesa-vulkan-drivers.  The whole drirc.d tree rides in this package
-# on both releases, so claim the file from the stock 26.10 owner explicitly.
+# The whole drirc.d tree rides in this package on both releases, but the two
+# releases split its files differently: 26.04 keeps 00-lavapipe-defaults.conf in
+# libgl1-mesa-dri while 26.10 keeps it in mesa-vulkan-drivers, AND 26.10 keeps
+# most of the tree (00-msm-defaults.conf, ...) in mesa-libgallium.  Claim those
+# files from their stock owners explicitly, or an install over stock 26.10 fails
+# on "trying to overwrite '/usr/share/drirc.d/00-msm-defaults.conf'" -- and
+# leaves the stack half-swapped (measured 2026-11-28 on sda20).
 cat > "$OUT/libgl1-mesa-dri/DEBIAN/control" <<EOF
 Package: libgl1-mesa-dri
 Version: $VER
@@ -267,7 +271,7 @@ Priority: optional
 Architecture: arm64
 Maintainer: $MAINT
 Depends: libgbm1 (= $VER), libvulkan1, ${SPIRVDEP}libc6 (>= 2.34)
-Replaces: oneplus-erhai-mesa (<< $VER), mesa-vulkan-drivers (<< $VER)
+Replaces: oneplus-erhai-mesa (<< $VER), mesa-libgallium (<< $VER), mesa-vulkan-drivers (<< $VER)
 Installed-Size: 0
 Description: free implementation of the OpenGL API -- DRI modules (erhai, from git)
  In-place replacement for Ubuntu's libgl1-mesa-dri, rebuilt from mesa git for
