@@ -53,7 +53,21 @@ case "$TESTSUF" in
 	""|-[0-9A-Za-z]*) ;;
 	*) echo "FATAL: MESA_TEST must be empty or '-<suffix>' (got '$TESTSUF')" >&2; exit 1 ;;
 esac
-VER="$GEN$TESTSUF"
+# The meta's own revision: MESA_META_REV=<n> re-revisions the generation part
+# as "-1erhai<n>" for a META-ONLY change (e.g. the removal helper) that has to
+# be strictly newer than the published meta without pretending a new mesa
+# generation.  The Depends floor is NOT touched by it, so a bumped meta still
+# installs over the six on a release that was not republished.
+if [ -n "${MESA_META_REV:-}" ]; then
+	case "$GEN" in
+		*-*erhai*) META_VER="${GEN%-*erhai*}-1erhai$MESA_META_REV" ;;
+		*)	echo "FATAL: MESA_META_REV: cannot derive the upstream version from '$GEN'" >&2
+			exit 1 ;;
+	esac
+else
+	META_VER="$GEN"
+fi
+VER="$META_VER$TESTSUF"
 
 # honest size + a real md5sums manifest (dpkg -V verifies the helper)
 size="$(du -sk --exclude=DEBIAN "$SRC" | cut -f1)"

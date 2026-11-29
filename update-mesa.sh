@@ -76,10 +76,15 @@ REV="$(git -C "$SRC" rev-parse --short HEAD)"
 # jump backwards. The upstream commit count is strictly increasing on main.
 CNT="$(git -C "$SRC" rev-list --count HEAD)"
 BASE="$(tr -d '[:space:]' < "$SRC/VERSION")"
+# Debian revision: a PACKAGING-only fix on the same mesa commit has to be
+# strictly newer to be taken by apt, so bump MESA_REV (1erhai1 -> 1erhai2)
+# instead of pretending it is a new generation.
+MESA_REV="${MESA_REV:-1}"
+case "$MESA_REV" in ''|*[!0-9]*) echo "FATAL: MESA_REV must be a number ('$MESA_REV')" >&2; exit 1 ;; esac
 if [[ "$BASE" == *-devel ]]; then
-	VER="${BASE%-devel}~devel.git$CNT.g$REV-1erhai1"
+	VER="${BASE%-devel}~devel.git$CNT.g$REV-1erhai$MESA_REV"
 else
-	VER="$BASE+git$CNT.g$REV-1erhai1"
+	VER="$BASE+git$CNT.g$REV-1erhai$MESA_REV"
 fi
 CUR="$(awk '/^Version:/ {print $2}' "$STAGE/DEBIAN/control")"
 echo "==> mesa $BASE @ $REV -> deb version $VER (staging: $CUR)"
