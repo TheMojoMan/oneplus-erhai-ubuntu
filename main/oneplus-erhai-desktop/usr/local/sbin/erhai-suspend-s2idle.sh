@@ -175,6 +175,29 @@ ss() { runuser -u "$USER_NAME" -- env XDG_RUNTIME_DIR="$RT" \
         DBUS_SESSION_BUS_ADDRESS="unix:path=$RT/bus" timeout 10 gdbus call --session \
         --dest org.gnome.Shell --object-path /org/gnome/ScreenSaver \
         --method org.gnome.ScreenSaver.SetActive "$1" 2>&1; }
+# Display-pipeline errors the kernel can log while losing the picture (same
+# list erhai-power-watch.py keeps).  Only ever called twice per suspend.
+dpu_err_count() {
+    dmesg 2>/dev/null | grep -c -E 'dpu error|vblank timeout|wait for commit done returned|commit done failed' || true
+}
+panel_on_count() {
+    dmesg 2>/dev/null | grep -c 'nvt_ts_panel_power_on' || true
+}
+# Block until the panel has been powered on after this resume.  The touchscreen
+# driver owns the panel power sequence and resumes ~2 s after the kernel, so a
+# compositor unblank issued earlier is committed onto a dead panel and a static
+# desktop never repaints -> the black screen the owner kept hitting on RTC
+# resumes.  Bounded: PANEL_WAIT_MS (default 8000), 100 ms polls, no forks in the
+# loop (the whole point is to be fast and cheap).
+wait_panel_up() {
+    local budget=${1:-60} i=0
+    while [ "$i" -lt "$budget" ]; do
+        [ "$(panel_on_count)" -gt "${PANEL_ON0:-0}" ] && return 0
+        sleep 0.1
+        i=$((i + 1))
+    done
+    return 1
+}
 
 # --- STEP2f / STEP6 USB quiesce helpers -------------------------------------
 # See the USB_GUARD comment above and MEMORY-2026-10-21.md §31-§33.  Only ever
@@ -531,6 +554,16 @@ else
     soc_pre_chg=$(cat "$BATT/charge_now" 2>/dev/null)
     soc_pre_v=$(cat "$BATT/voltage_now" 2>/dev/null)
     say "STEP5 pre-suspend SOC: capacity=${soc_pre_cap}% charge_now=${soc_pre_chg}uAh voltage=$(awk -v v="$soc_pre_v" 'BEGIN{printf "%.3f", v/1e6}')V"
+    # Baseline for the display-pipeline retry in STEP6b: the DPU can lose the
+    # picture across the resume (vblank timeout / "wait for commit done
+    # returned -110") while the compositor stays awake, the CRTC reports
+    # enabled and the backlight is lit -> a BLACK screen.
+    DPU_ERR0=$(dpu_err_count)
+    # The panel is powered by the touchscreen driver, whose resume runs ~2 s
+    # AFTER the kernel is back (measured 2.3 s on 2026-12-01).  Remember the
+    # panel-power baseline so STEP6 can unblank the compositor only once the
+    # panel actually exists -- unblanking first loses the only commit there is.
+    PANEL_ON0=$(panel_on_count)
     say "STEP5 ENTER /sys/power/state <- mem   (t0=$t0) PM_TEST=[$(sel_pm_test)]  *** pad may sleep now ***"
     sleep_policy pre
     echo mem > /sys/power/state
@@ -584,6 +617,15 @@ else
 fi
 
 # ---- STEP 6: restore
+# A bare `SetActive false` is a NO-OP when mutter still believes the screen is
+# active (it is, DISPLAY_OFF_FIRST=0 leaves it so), so after some resumes the
+# compositor never re-enables the display, the DRM never runs xn242_enable(),
+# nvt_ts_panel_power_on() is never called, and the backlight is lit over a black
+# screen.  The blank must really happen first AND be given time to be processed:
+# measured 2026-12-01, a 0.3 s true->false gap is coalesced by the compositor
+# (no panel power at all), a 1 s gap powers the panel every time.
+say "STEP6 restore: SetActive true -> $(ss true)"
+sleep 1
 say "STEP6 restore: SetActive false -> $(ss false)"
 say "STEP6 display on -> $("$TOGGLE" on 2>&1; echo rc=$?)"
 # USB after the panel: STEP2f unbound the xHCI host and its tree needs ~1.4 s
@@ -603,6 +645,39 @@ if [ "$PARK_GPU" = 1 ]; then
     say "STEP6 gpu re-pinned: $(snap)"
 fi
 say "STEP6 post-restore: $(snap)"
+
+# ---- STEP6b: display-pipeline retry
+# The DRM enable is what powers this panel: the touchscreen driver owns the
+# panel power sequence and logs `nvt_ts_panel_power_on` when the compositor's
+# unblank reaches it.  After some resumes that enable never happens (measured
+# 2026-12-01 on the 7.3.6 line: a 30 s RTC leg came back with no
+# `nvt_ts_panel_power_on` at all, another with two `[dpu error]vblank timeout` /
+# "wait for commit done returned -110" lines) -- the compositor believes the
+# CRTC is active, the backlight is lit and the screen is black, and only a real
+# power-button panel cycle restores it (that press runs erhai-panel-power.sh).
+# So: require a fresh panel-power line after the unblank, and run that same
+# cycle once when it never comes.  Cost when the resume is good: a bounded poll
+# of `dmesg | grep -c`, nothing visible.  Disable with DPU_RETRY=0.
+if [ "${DPU_RETRY:-1}" = 1 ]; then
+    if wait_panel_up $(( ${PANEL_WAIT_MS:-8000} / 100 )); then
+        say "STEP6b panel powered after the unblank"
+    else
+        dpu_err1=$(dpu_err_count)
+        say "STEP6b panel did NOT power up within ${PANEL_WAIT_MS:-8000} ms (dpu_err ${DPU_ERR0:-0}->${dpu_err1}) — panel cycle"
+        if [ -e /run/erhai-panel.state ]; then
+            say "STEP6b panel is deliberately blanked ($(cat /run/erhai-panel.state 2>/dev/null)) — not forcing it on"
+        else
+            say "STEP6b cycle: $("$TOGGLE" off 2>&1 | tail -1)"
+            sleep 0.2
+            say "STEP6b cycle: $("$TOGGLE" on 2>&1 | tail -1)"
+            if wait_panel_up $(( ${PANEL_WAIT_MS:-8000} / 100 )); then
+                say "STEP6b panel powered after the cycle"
+            else
+                say "STEP6b panel still dark after the cycle — needs a power press"
+            fi
+        fi
+    fi
+fi
 if [ "$RESTORE_WIFI" = 1 ] && [ "$QUIESCE" = 1 ]; then
     say "STEP6 nmcli radio wifi on -> $(nmcli radio wifi on 2>&1; echo rc=$?)"
 fi
