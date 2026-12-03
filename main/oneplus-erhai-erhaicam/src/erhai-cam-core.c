@@ -611,19 +611,28 @@ void erhai_af_init(struct erhai_af *af)
 {
 	memset(af, 0, sizeof(*af));
 	af->enabled = true;
+	af->fine_step = 64;
 }
 
 static void start_sweep(struct erhai_af *af, struct erhai_lens *lens,
 			const int *positions, int n, bool fine)
 {
+	int current = erhai_lens_position(lens);
+	int delta = positions[0] - current;
+	int skip = (delta < 0 ? -delta : delta) / 128;
 	int i;
 
+	if (skip < 1)
+		skip = 1;
 	af->mode = ERHAI_AF_SWEEP;
 	af->n_positions = n > 9 ? 9 : n;
 	for (i = 0; i < af->n_positions; i++)
 		af->positions[i] = positions[i];
 	af->idx = 0;
-	af->settle = 0;
+	/* Let the VCM settle after the move to the first position: a
+	 * 320-step move produced a false 5x peak when scored after two
+	 * frames.  One skipped frame per 128 steps. */
+	af->settle = -skip;
 	af->frames = 0;
 	af->best_pos = positions[0];
 	af->best_score = -1.0;
@@ -649,12 +658,12 @@ static void finish_sweep(struct erhai_af *af, struct erhai_lens *lens,
 
 		{
 			int cand[3] = {
-				clampi(af->best_pos - 64, ERHAI_FOCUS_MIN,
-				       ERHAI_FOCUS_MAX),
+				clampi(af->best_pos - af->fine_step,
+				       ERHAI_FOCUS_MIN, ERHAI_FOCUS_MAX),
 				clampi(af->best_pos, ERHAI_FOCUS_MIN,
 				       ERHAI_FOCUS_MAX),
-				clampi(af->best_pos + 64, ERHAI_FOCUS_MIN,
-				       ERHAI_FOCUS_MAX),
+				clampi(af->best_pos + af->fine_step,
+				       ERHAI_FOCUS_MIN, ERHAI_FOCUS_MAX),
 			};
 			int sorted[3];
 			int n = 0;
@@ -674,6 +683,9 @@ static void finish_sweep(struct erhai_af *af, struct erhai_lens *lens,
 					sorted[j] = sorted[j - 1];
 				sorted[j] = v;
 			}
+			/* Park on the coarse best first so the fine sweep
+			 * starts with a short move, not 1023 -> 128. */
+			erhai_lens_set(lens, af->best_pos);
 			start_sweep(af, lens, sorted, n, true);
 		}
 		return;
@@ -695,8 +707,28 @@ void erhai_af_start(struct erhai_af *af, struct erhai_lens *lens)
 
 	if (!af->enabled || !lens)
 		return;
+	af->fast = false;
+	af->fine_step = 64;
 	af->prev_pos = erhai_lens_position(lens);
 	start_sweep(af, lens, coarse, 9, false);
+}
+
+/* Five coarse positions (step 256) and a +-128 fine sweep: 8 lens positions
+ * instead of 12, i.e. ~1.6 s at the rear's 6404-line frame rate.  The fine
+ * step is half the coarse step, so the true peak between two coarse samples
+ * is still bracketed; the focus resolution drops from 64 to 128 steps. */
+void erhai_af_start_fast(struct erhai_af *af, struct erhai_lens *lens)
+{
+	static const int coarse[5] = {
+		0, 256, 512, 768, ERHAI_FOCUS_MAX,
+	};
+
+	if (!af->enabled || !lens)
+		return;
+	af->fast = true;
+	af->fine_step = 128;
+	af->prev_pos = erhai_lens_position(lens);
+	start_sweep(af, lens, coarse, 5, false);
 }
 
 /* ERHAI_CAM_AF_DEBUG=1 logs every sweep position and its Tenengrad score
@@ -771,7 +803,10 @@ int erhai_af_step(struct erhai_af *af, struct erhai_lens *lens, double sharp,
 			if (score < af->locked * 0.55) {
 				if (++af->low_checks >= AF_LOW_CHECKS) {
 					af->low_checks = 0;
-					erhai_af_start(af, lens);
+					if (af->fast)
+						erhai_af_start_fast(af, lens);
+					else
+						erhai_af_start(af, lens);
 					return 1;
 				}
 			} else {

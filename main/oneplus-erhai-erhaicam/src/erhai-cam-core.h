@@ -121,10 +121,15 @@ struct erhai_af {
 	int64_t hold_until_us;
 	bool one_shot;
 	int frames;
+	/* Fast variant: 5-position coarse sweep + 3-position +-128 fine sweep
+	 * (the app's full 9-position +-64 sweep is the default). */
+	bool fast;
+	int fine_step;
 };
 
 void erhai_af_init(struct erhai_af *af);
 void erhai_af_start(struct erhai_af *af, struct erhai_lens *lens);
+void erhai_af_start_fast(struct erhai_af *af, struct erhai_lens *lens);
 /* Returns 1 when the lens moved, 0 otherwise. */
 int erhai_af_step(struct erhai_af *af, struct erhai_lens *lens, double sharp,
 		  int64_t now_us);
