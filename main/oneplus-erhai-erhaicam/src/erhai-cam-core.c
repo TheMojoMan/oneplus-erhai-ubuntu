@@ -342,12 +342,15 @@ bool erhai_sensor_read_exposure(struct erhai_sensor *sensor, int *lines)
 	return true;
 }
 
-void erhai_sample_gray(const uint8_t *rgba, int width, int height, int stride,
-		       int x0, int x1, int y0, int y1, uint8_t *out)
+void erhai_sample_gray_format(const uint8_t *pixels, int width, int height,
+			      int stride, int x0, int x1, int y0, int y1,
+			      enum erhai_pixel_format format, uint8_t *out)
 {
+	int ro = format == ERHAI_PIXEL_BGRA ? 2 : 0;
+	int bo = format == ERHAI_PIXEL_BGRA ? 0 : 2;
 	int sx, sy, j;
 
-	if (!rgba || !out || width <= 0 || height <= 0)
+	if (!pixels || !out || width <= 0 || height <= 0)
 		return;
 	x0 = clampi(x0, 0, width - 1);
 	y0 = clampi(y0, 0, height - 1);
@@ -368,7 +371,7 @@ void erhai_sample_gray(const uint8_t *rgba, int width, int height, int stride,
 
 		if (yy >= height)
 			yy = height - 1;
-		row = rgba + (size_t)yy * stride;
+		row = pixels + (size_t)yy * stride;
 		for (i = 0; i < ERHAI_STATS_W; i++) {
 			int xx = x0 + i * sx;
 			const uint8_t *p;
@@ -376,12 +379,20 @@ void erhai_sample_gray(const uint8_t *rgba, int width, int height, int stride,
 			if (xx >= width)
 				xx = width - 1;
 			p = row + (size_t)xx * 4;
-			/* RGBA bytes: R, G, B, A; the same integer luma as
-			 * ErhaiCam's (77R + 150G + 29B) >> 8. */
-			dst[i] = (uint8_t)((p[0] * 77 + p[1] * 150 + p[2] * 29) >>
-					   8);
+			/* The same integer luma as ErhaiCam's
+			 * (77R + 150G + 29B) >> 8; the offsets pick R/G/B out
+			 * of either byte order. */
+			dst[i] = (uint8_t)((p[ro] * 77 + p[1] * 150 +
+					    p[bo] * 29) >> 8);
 		}
 	}
+}
+
+void erhai_sample_gray(const uint8_t *rgba, int width, int height, int stride,
+		       int x0, int x1, int y0, int y1, uint8_t *out)
+{
+	erhai_sample_gray_format(rgba, width, height, stride, x0, x1, y0, y1,
+				 ERHAI_PIXEL_RGBA, out);
 }
 
 static double tenengrad(const uint8_t *gray)
@@ -688,6 +699,17 @@ void erhai_af_start(struct erhai_af *af, struct erhai_lens *lens)
 	start_sweep(af, lens, coarse, 9, false);
 }
 
+/* ERHAI_CAM_AF_DEBUG=1 logs every sweep position and its Tenengrad score
+ * (the relay's journal is the only place the browser AF can be inspected). */
+static int af_debug_enabled(void)
+{
+	static int enabled = -1;
+
+	if (enabled < 0)
+		enabled = getenv("ERHAI_CAM_AF_DEBUG") ? 1 : 0;
+	return enabled;
+}
+
 static double median3(const double *values, int n)
 {
 	double sorted[3];
@@ -718,6 +740,10 @@ int erhai_af_step(struct erhai_af *af, struct erhai_lens *lens, double sharp,
 		}
 		af->frames++;
 		af->score = sharp;
+		if (af_debug_enabled())
+			fprintf(stderr, "%s: AF pos=%d score=%.6g%s\n",
+				log_prefix, af->positions[af->idx], sharp,
+				af->fine ? " (fine)" : "");
 		af->best_min = fmin(af->best_min, sharp);
 		if (sharp > af->best_score) {
 			af->best_score = sharp;

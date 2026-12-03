@@ -52,8 +52,16 @@ bool erhai_sensor_set_exposure(struct erhai_sensor *sensor, int lines);
 bool erhai_sensor_set_vts(struct erhai_sensor *sensor, int vts);
 bool erhai_sensor_read_exposure(struct erhai_sensor *sensor, int *lines);
 
-/* Frame analysis: stride-sample RGBA into the fixed grey buffer, then the
- * four numbers the AF/AE loops run on. */
+/* Frame analysis: stride-sample 32-bit RGBA/BGRA into the fixed grey buffer,
+ * then the four numbers the AF/AE loops run on. */
+enum erhai_pixel_format {
+	ERHAI_PIXEL_RGBA,
+	ERHAI_PIXEL_BGRA,
+};
+
+void erhai_sample_gray_format(const uint8_t *pixels, int width, int height,
+			      int stride, int x0, int x1, int y0, int y1,
+			      enum erhai_pixel_format format, uint8_t *out);
 void erhai_sample_gray(const uint8_t *rgba, int width, int height, int stride,
 		       int x0, int x1, int y0, int y1, uint8_t *out);
 void erhai_stats(const uint8_t *gray, struct erhai_frame_stats *out);
