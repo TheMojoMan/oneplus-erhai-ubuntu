@@ -1,5 +1,5 @@
 Package: oneplus-erhai-erhaicam
-Version: 2.11
+Version: 2.12
 Section: graphics
 Priority: optional
 Architecture: arm64
@@ -22,6 +22,15 @@ Description: ErhaiCam — standalone camera app for the OnePlus Pad 3 (erhai)
  below the button for manual focus (VCM, 0..1023) or exposure (sensor lines,
  1..6396 rear / 1..3120 front) — the faders stretch with the window and stop
  50 px above its bottom edge.
+ .
+ 2.12 READS THE FRONT SENSOR HONESTLY.  The sc820cs driver now programs
+ 0x3221=0x66 (V-flip + H-mirror), the value Android streams and the rear
+ SC1320CS already used.  0x60 left the H-mirror off, which this module reads
+ out mirrored: front photos and video came out reversed.  The app's preview
+ flip is gone with it — preview, capture and recording now all show the same
+ un-mirrored frame, and the front preview stays text-readable.  This needs
+ the 7.3.6-sm8750-themojoman+b6 kernel (or later); with the older 0x60
+ driver the preview is mirrored.
  .
  A RECORDING GETS A STEADY PICTURE: AE IS FROZEN.  While a take runs the
  exposure loop no longer writes the sensor — neither the exposure register nor
