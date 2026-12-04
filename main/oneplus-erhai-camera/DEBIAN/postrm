@@ -1,0 +1,12 @@
+#!/bin/bash
+set -e
+
+if [ -d /run/systemd/system ]; then
+	systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+if [ -d /lib/modules/7.3.6-sm8750-themojoman ]; then
+	depmod -a 7.3.6-sm8750-themojoman >/dev/null 2>&1 || true
+fi
+udevadm control --reload >/dev/null 2>&1 || true
+
+exit 0

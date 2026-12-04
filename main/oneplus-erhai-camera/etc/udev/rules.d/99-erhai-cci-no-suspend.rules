@@ -1,0 +1,6 @@
+# Keep the Qualcomm CCI runtime-resident: its autosuspend gates
+# cam_cc_cam_top_ahb_clk, which the CAMSS CSID/VFE-lite register block needs,
+# so a 1 s idle CCI reset the whole camera pipeline (stream died after ~20 frames).
+# "bind" is the one that sticks: the driver's probe runs after the add event
+# and re-enables runtime PM, so the add-only rule was overwritten.
+ACTION=="add|bind", SUBSYSTEM=="platform", KERNEL=="ac7b000.cci", ATTR{power/control}="on"

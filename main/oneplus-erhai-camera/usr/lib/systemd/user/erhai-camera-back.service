@@ -1,0 +1,18 @@
+[Unit]
+Description=Erhai back camera (libcamera -> v4l2loopback)
+Documentation=https://github.com/TheMojoMan/oneplus-erhai-ubuntu
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+# AE and rear-lens AF run in the relay through erhai-cam-core; libcamera's IPA
+# AGC is off (ae-enable=false) because it has no sensor helper for either
+# sensor and can only apply software gain.
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 50); do [ -e /dev/video11 ] && exit 0; sleep 0.2; done; exit 1'
+ExecStart=/usr/local/lib/erhai/v4l2-relay --device /dev/video11 --width 1628 --height 1224 --kind rear
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

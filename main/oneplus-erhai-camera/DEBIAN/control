@@ -1,10 +1,10 @@
 Package: oneplus-erhai-camera
-Version: 1.4-test-01
+Version: 1.5
 Section: utils
 Priority: optional
 Architecture: arm64
 Maintainer: TheMojoMan <themojoman@gmx.net>
-Depends: i2c-tools, libgtk-4-1, gstreamer1.0-libcamera, gstreamer1.0-gtk4, gstreamer1.0-plugins-base
+Depends: i2c-tools, libgtk-4-1, libswscale9, gstreamer1.0-libcamera, gstreamer1.0-gtk4, gstreamer1.0-plugins-base
 Recommends: gnome-shell
 Description: Camera bring-up for the OnePlus Pad 3 (erhai)
  Arms the CCI CSR and both camera sensors at boot (erhai-cam-arm.service +
@@ -20,6 +20,22 @@ Description: Camera bring-up for the OnePlus Pad 3 (erhai)
  i2c helper scripts stay as manual CLI tools.
  VCM writes are granted to the desktop user via the included udev uaccess
  rules (CCI adapter + lens subdev); requires the kernel cn3927 module.
+ 1.5 ADDS THE BROWSER WEBCAM.  A relay (usr/local/lib/erhai/v4l2-relay) runs
+ libcamerasrc, converts the frame and serves two real V4L2 devices through
+ v4l2loopback: "Erhai Front Camera" (/dev/video10) and "Erhai Back Camera"
+ (/dev/video11), each opened only while an application uses it.  Brave,
+ Chromium and Firefox enumerate both and can switch between them on a site.
+ The relay owns AE and the rear-lens AF through the shared erhai-cam-core
+ (a fast sweep at the sensor's base frame), and the modprobe options keep
+ both loopbacks capture-only (exclusive_caps=1,1).  A udev rule hides the
+ raw CAMSS nodes from camera enumerators.  v4l2loopback 0.15.4 for the 7.3.6
+ line is included (source under /src).
+ .
+ 1.5 KEEPS THE CCI RESIDENT.  The CCI's 1 s runtime autosuspend gates the
+ CAMSS clock and killed every camera stream after ~20 frames.  The included
+ add|bind udev rule and erhai-cci-resident.service write power/control=on at
+ boot (and after a driver rebind).
+ .
  1.4-test-01: erhai-cam-arm no longer pins the CCI controller
  (ac7b000.cci power/control=auto): its power domain (cam_cc_titan_top_gdsc, a
  child of mmcx -> cx) stayed on for the whole uptime. ERHAI_CCI_PIN=1 restores

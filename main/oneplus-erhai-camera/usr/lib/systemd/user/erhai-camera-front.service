@@ -1,0 +1,19 @@
+[Unit]
+Description=Erhai front camera (libcamera -> v4l2loopback)
+Documentation=https://github.com/TheMojoMan/oneplus-erhai-ubuntu
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+# AE runs in the relay through erhai-cam-core; libcamera's IPA AGC is off
+# (ae-enable=false) because it has no sensor helper for either sensor and can
+# only apply software gain.  The v4l2loopback module may still be coming up at
+# login.
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 50); do [ -e /dev/video10 ] && exit 0; sleep 0.2; done; exit 1'
+ExecStart=/usr/local/lib/erhai/v4l2-relay --device /dev/video10 --width 1628 --height 1224 --kind front
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

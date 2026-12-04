@@ -1,0 +1,9 @@
+# Hide the raw CAMSS/VFE video nodes from V4L2 camera enumerators.  The
+# libcamera virtual camera (/dev/video10, v4l2loopback) is the webcam; libcamera
+# opens the raw nodes directly and does not use this udev property.
+SUBSYSTEM=="video4linux", ATTR{name}=="msm_vfe*", ENV{ID_V4L_CAPABILITIES}=""
+
+# The two v4l2loopback webcams are capture-only.  Hide the relay's output
+# side from camera enumerators (Chromium reads ID_V4L_CAPABILITIES).
+SUBSYSTEM=="video4linux", ATTR{name}=="Erhai Front Camera", ENV{ID_V4L_CAPABILITIES}=":capture:"
+SUBSYSTEM=="video4linux", ATTR{name}=="Erhai Back Camera", ENV{ID_V4L_CAPABILITIES}=":capture:"

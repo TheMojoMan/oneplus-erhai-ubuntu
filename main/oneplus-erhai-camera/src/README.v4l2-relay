@@ -1,0 +1,16 @@
+v4l2-relay.c is built against the shared AE/AF/sensor core from the
+oneplus-erhai-erhaicam source tree (erhai-cam-core.c/.h, shipped in that
+package under /src).  The binary in this package is self-contained.
+
+The included v4l2loopback-0.15.4.tar.gz is the source of the prebuilt
+extra/v4l2loopback.ko (7.3.6-sm8750-themojoman).  It is built with the
+kernel tree's external-module path:
+
+    tar xf v4l2loopback-0.15.4.tar.gz
+    make -C <kernel build tree> M=$PWD modules
+
+The 7.3.6 Module.symvers used for the release build was missing
+v4l2_fill_pixfmt and v4l2_fill_pixfmt_mp even though the shipped videodev
+exports both; pass them through KBUILD_EXTRA_SYMBOLS if modpost complains.
+The module is stripped with `strip --strip-debug` before packing so the
+build host's kernel path does not end up in the .deb.
