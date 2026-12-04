@@ -2907,17 +2907,12 @@ static bool preview_pipeline_start(App *app)
 			candidates.push_back({ opts[i].w, opts[i].h });
 
 	for (const auto &[w, h] : candidates) {
-		/* OWNER DECISION (REVISED 2026-09-07 ~18:30, supersedes
-		 * the "fully honest" choice of this morning): MIRRORED
-		 * preview, HONEST capture — the front preview is flipped
-		 * so it moves with the user like every phone camera, but
-		 * photos and video are saved UN-flipped (what an outside
-		 * viewer sees; text readable).  The flip therefore lives
-		 * on the PREVIEW BRANCH ONLY, after the tee; the appsink
-		 * branch (photo frames, video frames, AF) stays raw.
-		 * Rear stays raw everywhere. */
-		const char *mirror = app->rear ? "" :
-			"videoflip method=horizontal-flip ! ";
+		/* OWNER DECISION 2026-12-03 (supersedes the 2026-09-07
+		 * ~18:30 "mirrored preview, honest capture"): FULLY HONEST
+		 * — the front sensor now delivers the un-mirrored raw
+		 * (0x3221=0x66 in sc820cs.c), so preview, photos and video
+		 * all read correctly; no flip on any branch.  Rear is
+		 * unchanged. */
 		/* The size is asked of LIBCAMERA, i.e. the software ISP scales —
 		 * putting it after videoconvert instead made videoconvert scale
 		 * the ISP's 4096x2160 (rear) / 3200x2400 (front) output, which is
@@ -2930,8 +2925,7 @@ static bool preview_pipeline_start(App *app)
 			std::to_string(w) + ",height=" + std::to_string(h) +
 			" ! queue ! videoconvert ! "
 			"video/x-raw,format=BGRA ! tee name=t "
-			"t. ! queue leaky=downstream max-size-buffers=2 ! " +
-			std::string(mirror) +
+			"t. ! queue leaky=downstream max-size-buffers=2 ! "
 			"gtk4paintablesink name=preview "
 			"t. ! queue leaky=downstream max-size-buffers=1 ! "
 			"appsink name=frames emit-signals=false drop=true "
@@ -3289,12 +3283,10 @@ static void rot_preview_snapshot(GtkWidget *widget, GtkSnapshot *snap)
 	 * transform T (1..3 = desktop rotated T*90 cw) the raw chassis frame
 	 * lands +T*90 cw in the rotated logical frame, so the preview is
 	 * counter-rotated T*90 ccw:  rot = (360 - 90*T).
-	 * The FRONT pipeline carries a horizontal-flip (mirrored preview,
-	 * OWNER DECISION) which reverses handedness and flips the rotation
-	 * sense, so the front needs the OPPOSITE sign:  rot = 90*T.
-	 * Owner live test 2026-09-08: front OK at T=1..3 with 360-90*T; rear
-	 * was upside down at T=1 and T=3 (rot away by 180) with the front
-	 * formula, and 90*T fits (T=0/2 identical, T=1: 90, T=3: 270).
+	 * The front and rear modules are mounted with opposite rotation
+	 * sense, so the signs differ: the front is correct with 360-90*T,
+	 * the rear with 90*T (owner live test 2026-09-08: front OK at
+	 * T=1..3; rear was 180 deg off with the front formula).
 	 * gtk_snapshot_rotate is cw-positive, takes DEGREES (NOT radians —
 	 * the old M_PI/180 conversion made all rotations invisible ~4.7 deg;
 	 * fixed 2026-09-08 17:58).  T=0 keeps rot=0; photos/video/AF raw. */
