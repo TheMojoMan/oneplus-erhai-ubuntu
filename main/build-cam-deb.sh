@@ -44,12 +44,16 @@ ${CXX:-g++} -O2 -g -std=c++20 -Wall -Wextra -Wpedantic \
 # python helper, no ONNX model and no onnxruntime/QNN dependency.
 find "$SRC" -type d -exec chmod 755 {} \;
 chmod 755 "$SRC"/DEBIAN/postinst "$SRC"/usr/bin/erhai-cam
+# personal data: no build path in the payload, no DWARF in the ELFs.  This
+# must run BEFORE the manifest: ppa_scrub_debug strips the binary, so a
+# manifest generated earlier describes the pre-strip file and dpkg -V flags
+# /usr/bin/erhai-cam as modified (the video builder had the same bug until
+# 1.13).
+ppa_scrub_debug "$SRC"
 # Deterministic manifest, so dpkg -V has something to verify (every erhai deb
 # ships one; this builder was the exception until 1.6).
 ( cd "$SRC" && find . -path ./DEBIAN -prune -o -type f -print0 |
 	sed -z 's|^\./||' | sort -z | xargs -0 -r md5sum > DEBIAN/md5sums )
-# personal data: no build path in the payload, no DWARF in the ELFs
-ppa_scrub_debug "$SRC"
 dpkg-deb --build --root-owner-group "$SRC" "$DEB_DIR/${PKG}_${VER}_${ARCH}.deb"
 
 # NO_PPA=1 builds locally without publishing (in-development iterations;

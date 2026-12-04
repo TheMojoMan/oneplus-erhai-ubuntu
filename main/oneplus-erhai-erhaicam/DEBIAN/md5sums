@@ -1,5 +1,5 @@
 96b23aa2c9a9d79db5ee669725e176ed  src/erhai-cam-core.c
 43cecd6ee8174b35fae6f2868e39aa29  src/erhai-cam-core.h
 91791914b6417a8f5fd80e3d1c95881e  src/erhai-cam.cpp
-bc09bf37de282bc227e58236b54d77bc  usr/bin/erhai-cam
+f5e67fcbe00aabe94c6108e5d430370a  usr/bin/erhai-cam
 89108f314fde28789329033b1a666322  usr/share/applications/com.github.themojoman.ErhaiCam.desktop
