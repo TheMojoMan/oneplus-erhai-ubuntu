@@ -37,19 +37,15 @@ echo "$DEV" > "$DRV/unbind" 2>/dev/null
 sleep 1
 echo "$DEV" > "$DRV/bind"
 sleep 2
-# Do NOT pin the CCI controller. `power/control=on` keeps the camera's power
-# domain (cam_cc_titan_top_gdsc, a child of mmcx -> cx) powered for as long as
-# the tablet is "armed", so it costs idle power forever and blocks CX collapse.
-# The CCI driver's runtime PM resumes the controller for the i2c transfers the
-# sensors need, so park it: set `auto` explicitly (a stale `on` from an older
-# version of this script must be cleared too). ERHAI_CCI_PIN=1 brings the old
-# pinned behaviour back for A/B if a camera regression ever points here.
-if [ -e "$POW" ]; then
-	if [ "${ERHAI_CCI_PIN:-0}" = 1 ]; then
-		echo on > "$POW" 2>/dev/null
-	else
-		echo auto > "$POW" 2>/dev/null
-	fi
+# Keep the CCI runtime-resident.  Its 1 s autosuspend gates the CAMSS clock
+# and killed every stream after ~20 frames (CSID reset timeout); the
+# 99-erhai-cci-no-suspend.rules add|bind rule and erhai-cci-resident.service
+# own that policy.  The rebind above resets power/control to auto, so write
+# `on` after it and NEVER write `auto` here -- the old 1.4-test-01 park
+# undid the resident fix on every boot.  ERHAI_CCI_PIN=0 leaves the
+# kernel/udev value alone, for A/B only.
+if [ -e "$POW" ] && [ "${ERHAI_CCI_PIN:-1}" = 1 ]; then
+	echo on > "$POW" 2>/dev/null
 fi
 
 # Front sensor: bind whichever i2c device the sc820cs driver owns, by name, so

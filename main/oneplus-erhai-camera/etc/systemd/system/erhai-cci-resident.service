@@ -1,6 +1,8 @@
 [Unit]
 Description=Keep the Qualcomm CCI runtime-resident for CAMSS
 Documentation=file:///etc/udev/rules.d/99-erhai-cci-no-suspend.rules
+After=erhai-cam-arm.service
+Wants=erhai-cam-arm.service
 
 [Service]
 Type=oneshot
