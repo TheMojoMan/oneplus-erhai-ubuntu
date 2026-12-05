@@ -4,9 +4,12 @@ set -e
 if [ -d /run/systemd/system ]; then
 	systemctl daemon-reload >/dev/null 2>&1 || true
 fi
-if [ -d /lib/modules/7.3.6-sm8750-themojoman ]; then
-	depmod -a 7.3.6-sm8750-themojoman >/dev/null 2>&1 || true
-fi
+# postrm runs after the payload is gone; depmod every installed line so the
+# removed extra/ module does not stay in modules.dep.
+for kdir in /lib/modules/*; do
+	[ -d "$kdir" ] || continue
+	depmod -a "${kdir##*/}" >/dev/null 2>&1 || true
+done
 udevadm control --reload >/dev/null 2>&1 || true
 
 exit 0

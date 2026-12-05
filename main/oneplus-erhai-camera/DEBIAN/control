@@ -1,5 +1,5 @@
 Package: oneplus-erhai-camera
-Version: 1.5
+Version: 1.5-test-01
 Section: utils
 Priority: optional
 Architecture: arm64
@@ -29,7 +29,9 @@ Description: Camera bring-up for the OnePlus Pad 3 (erhai)
  (a fast sweep at the sensor's base frame), and the modprobe options keep
  both loopbacks capture-only (exclusive_caps=1,1).  A udev rule hides the
  raw CAMSS nodes from camera enumerators.  v4l2loopback 0.15.4 for the 7.3.6
- line is included (source under /src).
+ line is included (source under /src).  Test build 1.5-test-01 adds the
+ module for the 7.4-rc4 line (7.4.0-rc4-sm8750-themojoman) as well; the
+ 7.3.6 module is unchanged.  Not for the PPA.
  .
  1.5 KEEPS THE CCI RESIDENT.  The CCI's 1 s runtime autosuspend gates the
  CAMSS clock and killed every camera stream after ~20 frames.  The included

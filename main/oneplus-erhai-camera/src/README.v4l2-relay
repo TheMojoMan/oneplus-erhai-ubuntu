@@ -3,11 +3,18 @@ oneplus-erhai-erhaicam source tree (erhai-cam-core.c/.h, shipped in that
 package under /src).  The binary in this package is self-contained.
 
 The included v4l2loopback-0.15.4.tar.gz is the source of the prebuilt
-extra/v4l2loopback.ko (7.3.6-sm8750-themojoman).  It is built with the
-kernel tree's external-module path:
+extra/v4l2loopback.ko modules (7.3.6-sm8750-themojoman and
+7.4.0-rc4-sm8750-themojoman).  They are built with the kernel tree's
+external-module path:
 
     tar xf v4l2loopback-0.15.4.tar.gz
     make -C <kernel build tree> M=$PWD modules
+
+Build the 7.4-rc4 one with
+KCFLAGS=-ffile-prefix-map=<workspace>=. (the WARN in ucopysize.h otherwise
+records the build workspace's absolute path in .rodata).
+7.4 exports v4l2_fill_pixfmt/_mp as static-inline wrappers over the
+_aligned variants, so 0.15.4 builds unpatched there.
 
 The 7.3.6 Module.symvers used for the release build was missing
 v4l2_fill_pixfmt and v4l2_fill_pixfmt_mp even though the shipped videodev

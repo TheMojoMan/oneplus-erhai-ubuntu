@@ -16,13 +16,14 @@ udevadm trigger --subsystem-match=i2c-dev >/dev/null 2>&1 || true
 udevadm trigger --subsystem-match=video4linux >/dev/null 2>&1 || true
 udevadm trigger --subsystem-match=platform >/dev/null 2>&1 || true
 
-# v4l2loopback is shipped prebuilt for the 7.3.6 line.  depmod makes the
-# extra/ module visible; modprobe applies the two-camera options from
-# /etc/modprobe.d/erhai-camera.conf.  On a running relay the module is
-# already loaded and this is a no-op.
-if [ -d /lib/modules/7.3.6-sm8750-themojoman ]; then
-	depmod -a 7.3.6-sm8750-themojoman >/dev/null 2>&1 || true
-fi
+# v4l2loopback is shipped prebuilt per kernel line (7.3.6, 7.4-rc4).  depmod
+# refreshes each installed line's module index; modprobe applies the two-camera
+# options from /etc/modprobe.d/erhai-camera.conf.  On a running relay the
+# module is already loaded and this is a no-op.
+for kdir in /lib/modules/*; do
+	[ -d "$kdir" ] || continue
+	depmod -a "${kdir##*/}" >/dev/null 2>&1 || true
+done
 modprobe v4l2loopback >/dev/null 2>&1 || true
 
 # The erhai-cam-focus@erhai.local GNOME Shell extension is RETIRED since

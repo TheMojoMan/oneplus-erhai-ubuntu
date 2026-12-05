@@ -14,7 +14,7 @@
 # needs the kernel cn3927 module), and the browser webcam relay:
 # src/v4l2-relay.c + the shared erhai-cam-core, two per-user systemd units,
 # the v4l2loopback options/udev rules and the prebuilt v4l2loopback 0.15.4
-# module for the 7.3.6 line (source tarball under /src).
+# module for the 7.3.6 and 7.4-rc4 lines (source tarball under /src).
 # The erhai-cam-focus@erhai.local shell extension was REMOVED in 1.3:
 # ErhaiCam (oneplus-erhai-erhaicam >= 1.5) owns focus/exposure natively
 # (NPU-driven AE/AF + manual sliders).
@@ -41,6 +41,7 @@ for f in usr/local/sbin/erhai-cam-arm.sh \
 	 usr/lib/systemd/user/erhai-camera-front.service \
 	 usr/lib/systemd/user/erhai-camera-back.service \
 	 usr/lib/modules/7.3.6-sm8750-themojoman/extra/v4l2loopback.ko \
+	 usr/lib/modules/7.4.0-rc4-sm8750-themojoman/extra/v4l2loopback.ko \
 	 src/erhai-autofocus.cpp \
 	 src/v4l2-relay.c; do
 	[ -f "$SRC/$f" ] || { echo "missing $f in $SRC" >&2; exit 1; }
