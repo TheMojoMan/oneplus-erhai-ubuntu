@@ -1,5 +1,5 @@
 Package: oneplus-erhai-camera
-Version: 1.5-test-01
+Version: 1.6
 Section: utils
 Priority: optional
 Architecture: arm64
@@ -20,6 +20,13 @@ Description: Camera bring-up for the OnePlus Pad 3 (erhai)
  i2c helper scripts stay as manual CLI tools.
  VCM writes are granted to the desktop user via the included udev uaccess
  rules (CCI adapter + lens subdev); requires the kernel cn3927 module.
+ 1.6 ADDS THE 7.4-RC4 LOOPBACK MODULE.  The prebuilt v4l2loopback 0.15.4
+ module for the 7.4-rc4 line (7.4.0-rc4-sm8750-themojoman) is shipped next to
+ the 7.3.6 one, and postinst/postrm depmod every installed kernel line instead
+ of hardcoding 7.3.6.  Without it the 7.4 boot has no /dev/video10/11 and
+ browsers see no camera, while ErhaiCam still works.  The relay, the two
+ camera devices and the 7.3.6 module are unchanged.
+ .
  1.5 ADDS THE BROWSER WEBCAM.  A relay (usr/local/lib/erhai/v4l2-relay) runs
  libcamerasrc, converts the frame and serves two real V4L2 devices through
  v4l2loopback: "Erhai Front Camera" (/dev/video10) and "Erhai Back Camera"
@@ -29,9 +36,7 @@ Description: Camera bring-up for the OnePlus Pad 3 (erhai)
  (a fast sweep at the sensor's base frame), and the modprobe options keep
  both loopbacks capture-only (exclusive_caps=1,1).  A udev rule hides the
  raw CAMSS nodes from camera enumerators.  v4l2loopback 0.15.4 for the 7.3.6
- line is included (source under /src).  Test build 1.5-test-01 adds the
- module for the 7.4-rc4 line (7.4.0-rc4-sm8750-themojoman) as well; the
- 7.3.6 module is unchanged.  Not for the PPA.
+ line is included (source under /src).
  .
  1.5 KEEPS THE CCI RESIDENT.  The CCI's 1 s runtime autosuspend gates the
  CAMSS clock and killed every camera stream after ~20 frames.  The included
