@@ -129,6 +129,7 @@ KVER="${INNER_NAME#*_}"; KVER="${KVER%+b*}"             # kernelrelease
 # Each erhai kernel LINE has its own frozen release string and its own stable
 # tag that must sit on HEAD before building, or scripts/setlocalversion appends
 # '+' and the case below rejects the build:
+#   7.4-rc6 line (branch erhai/7.4-rc6)        -> 7.4.0-rc6-sm8750-themojoman
 #   7.4-rc4 line (branch erhai/7.4-rc4)        -> 7.4.0-rc4-sm8750-themojoman
 #   7.3.6 line   (branch erhai/7.3.6)          -> 7.3.6-sm8750-themojoman
 #   7.3.4 line   (branch erhai/7.3.4, CURRENT) -> 7.3.4-sm8750-themojoman
@@ -142,6 +143,8 @@ KVER="${INNER_NAME#*_}"; KVER="${KVER%+b*}"             # kernelrelease
 # "+"), so the 7.3.6/7.3.4 lines need no tag on HEAD at all: the release string is
 # VERSION.PATCHLEVEL.SUBLEVEL + CONFIG_LOCALVERSION.
 case "$KVER" in
+7.4.0-rc6-sm8750-themojoman)
+	TAG="" ;;
 7.4.0-rc4-sm8750-themojoman)
 	TAG="" ;;
 7.3.6-sm8750-themojoman)
@@ -158,7 +161,8 @@ case "$KVER" in
 	TAG=v7.2 ;;
 *)
 	echo "ERROR: kernelrelease '$KVER' is not a frozen erhai release." >&2
-	echo "       Expected 7.4.0-rc4-sm8750-themojoman (7.4-rc4 line)," >&2
+	echo "       Expected 7.4.0-rc6-sm8750-themojoman (7.4-rc6 line)," >&2
+	echo "                7.4.0-rc4-sm8750-themojoman (7.4-rc4 line)," >&2
 	echo "                7.3.6-sm8750-themojoman (7.3.6 line)," >&2
 	echo "                7.3.4-sm8750-themojoman (7.3.4 line, CURRENT)," >&2
 	echo "                7.3.0-rc5-sm8750-themojoman (7.3-rc5 line)," >&2
