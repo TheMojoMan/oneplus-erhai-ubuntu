@@ -42,6 +42,7 @@ for f in usr/local/sbin/erhai-cam-arm.sh \
 	 usr/lib/systemd/user/erhai-camera-back.service \
 	 usr/lib/modules/7.3.6-sm8750-themojoman/extra/v4l2loopback.ko \
 	 usr/lib/modules/7.4.0-rc4-sm8750-themojoman/extra/v4l2loopback.ko \
+	 usr/lib/modules/7.4.0-rc6-sm8750-themojoman/extra/v4l2loopback.ko \
 	 src/erhai-autofocus.cpp \
 	 src/v4l2-relay.c; do
 	[ -f "$SRC/$f" ] || { echo "missing $f in $SRC" >&2; exit 1; }

@@ -16,8 +16,8 @@
  * manual focus.  Auto exposure is a log-domain controller on the sensor's
  * integration time, written straight to the sensor register 0x3e00 (the
  * kernel's V4L2_CID_EXPOSURE is a no-op) — since 2.8 on BOTH cameras, each
- * with its own register and limits (rear sc1320cs 6396 lines, front sc820cs
- * 3120); toggled off, a vertical slider takes over there too.  That ownership
+ * with its own register and limits (rear sc1320cs 3300 lines, front sc820cs
+ * 2578); toggled off, a vertical slider takes over there too.  That ownership
  * is what keeps the software ISP out of the picture: with no exposure model
  * for either sensor it could only brighten in SOFTWARE, which lifts the black
  * level and yellows a dark scene ("the yellowish taint", 2026-10-21).  The AF
@@ -102,8 +102,8 @@ constexpr double kAfMinDetail = 5e-5;
  * is fixed per sensor and the integration time must stay below the frame
  * length:
  *
- *   rear  sc1320cs   VTS 6404  ->  usable 0..6396, mode-table default 3196
- *   front sc820cs    VTS 3128  ->  usable 0..3120, mode-table default 3124
+ *   rear  sc1320cs   VTS 3308  ->  usable 0..3300, mode-table default 3000
+ *   front sc820cs    VTS 2586  ->  usable 0..2578, mode-table default 2500
  *
  * The front therefore sits AT its ceiling in any normal room, which is the
  * whole reason the software ISP used to brighten it in SOFTWARE (and yellow
@@ -121,24 +121,24 @@ struct SensorSpec {
 	const char *name;      /* i2c client name — the bus is never hardcoded */
 	int addr;              /* its i2c address */
 	int vts_default;       /* mode-table frame length (VTS, 0x320e/0f) */
-	int vts_max;           /* how far the low-light ladder may lengthen it */
+	int vts_max;           /* fixed = vts_default: the 30 fps mode has no ladder */
 	int ae_reserve;        /* lines kept free below the frame's end */
 	int default_lines;     /* the mode table's default exposure */
 };
-/* rear  sc1320cs: VTS 0x1904 = 6404 (driver SC1320CS_VTS_DEF) */
-constexpr SensorSpec kRearSensor = { "sc1320cs", 0x36, 6404, 25616, 1596, 3196 };
-/* front sc820cs: VTS 0x0c38 = 3128 (driver SC820CS_VTS_DEF) — and this sensor
- * is the reason the ladder exists: at 3128 lines its exposure ceiling is 3120,
- * so in a dim room it was simply out of light (measured luma 43, signal band 18
- * of 255) with NO ISP option able to help. */
-constexpr SensorSpec kFrontSensor = { "sc820cs", 0x10, 3128, 12512, 0, 3124 };
+/* Both sensors run a 30 fps mode: the driver programs a 24 MHz MCLK and the
+ * frame length is its 30 fps minimum (rear 3308, front 2586 lines).  The
+ * low-light VTS ladder is therefore pinned to vts_default: lengthening the
+ * frame would drop the camera below 30 fps. */
+constexpr SensorSpec kRearSensor = { "sc1320cs", 0x36, 3308, 3308, 0, 3000 };
+/* front sc820cs: VTS 0x0a1a = 2586 (driver SC820CS_VTS_DEF) */
+constexpr SensorSpec kFrontSensor = { "sc820cs", 0x10, 2586, 2586, 0, 2500 };
 /* VTS registers (both sensors, 16-bit big-endian pair) */
 constexpr int kVtsRegHi = 0x320e;
 constexpr int kVtsRegLo = 0x320f;
 constexpr int kExposureShift = 5;
 constexpr int kExposureMin = 1;
-constexpr int kExposureMax = 6396;       /* rear VTS(6404) - 8: fader fallback */
-constexpr int kExposureAeMax = 4800;     /* rear AE ceiling: AE fallback */
+constexpr int kExposureMax = 3300;       /* rear VTS(3308) - 8: fader fallback */
+constexpr int kExposureAeMax = 3000;     /* rear AE ceiling: AE fallback */
 constexpr int kExposureDefault = kRearSensor.default_lines;
 constexpr double kRawExposureEpsilon = 0.02;  /* highlight window before the
 					       * controller refuses to brighten */
@@ -578,12 +578,11 @@ public:
 	int vts_max() const { return spec_.vts_max; }
 
 	/* LENGTHEN (or restore) the frame: VTS is the sensor's frame length and the
-	 * ceiling of its integration time, so a longer frame is how a dark scene
-	 * gets more light at a lower frame rate (0x320e/0f, 16-bit big-endian).
-	 * Takes effect on the running stream (measured 2026-10-21: VTS 3128->6240
-	 * on the front moved luma 43.4 -> 48.7 and the signal band 17.9 -> 24.3,
-	 * i.e. real light with the contrast intact).  Exposure is clamped to the
-	 * new frame by the caller. */
+	 * ceiling of its integration time, so a longer frame would buy integration
+	 * time at a lower frame rate (0x320e/0f, 16-bit big-endian).  In the 30 fps
+	 * mode vts_max == vts_default, so this is a fixed-frame no-op kept for a
+	 * future selectable low-light mode.  Exposure is clamped to the frame by
+	 * the caller. */
 	bool set_frame_lines(int vts)
 	{
 		vts = std::clamp(vts, spec_.vts_default, spec_.vts_max);
@@ -834,9 +833,10 @@ struct Af {
  * exposure only).  Every kAeStride analysed frames the whole preview frame is
  * measured and the exposure is nudged by up to kAeMaxStep in log2
  * space; a highlight window over kRawExposureEpsilon vetoes brightening, and
- * the loop never leaves the streaming sensor's own AE ceiling (4800 of 6396
- * lines on the rear, 3120 of 3120 on the front) so the raw cannot saturate
- * into the soft ISP's inverting region.  Since 2.8 the loop runs on BOTH
+ * the loop never leaves the streaming sensor's own AE ceiling (3000 of 3300
+ * lines on the rear, 2500 of 2578 on the front initial default; the AE can use
+ * the full frame up to VTS-8) so the raw cannot saturate into the soft ISP's
+ * inverting region.  Since 2.8 the loop runs on BOTH
  * cameras. */
 struct Ae {
 	bool enabled = true;
@@ -1061,12 +1061,10 @@ static void wb_detach(App *app);
 /* ------------------------------- autofocus ------------------------------- */
 
 /* The AF sweep needs (kSettleFrames + kScoreFrames) frames per focus step with
- * 9 steps: at the mode table's 6404-line frame that is ~1.2 s at 30 fps, but a
- * low-light frame of 25616 lines makes each step 4x longer (AF felt "much
- * slower").  So the sweep runs at the BASE frame length (exposure stays at the
- * ceiling, i.e. as bright as a short frame can be) and the AE ladder gets the
- * long frame back afterwards.  ERHAI_CAM_AF_FULLRATE=1 restores the old
- * behaviour for A/B testing. */
+ * 9 steps: at the fixed 30 fps frame that is well under a second.  The frame
+ * length is no longer lengthened in low light (30 fps mode), so the sweep
+ * simply runs at the streaming frame.  ERHAI_CAM_AF_FULLRATE is kept for A/B
+ * testing of the settle behaviour. */
 static bool af_wants_short_frames(const App *app)
 {
 	static int fullrate = -1;
@@ -1249,8 +1247,8 @@ static void sensor_attach(App *app)
 			app->sensor_ok = true;
 			app->ae.exposure = app->sensor->ae_max();  /* its ceiling */
 			std::cout << "Sensor device: " << *path << " (" << spec.name
-				  << ", frame " << spec.vts_default << " lines (low "
-				  << "light up to " << spec.vts_max << "), exposure 1.."
+				  << ", frame " << spec.vts_default
+				  << " lines (30 fps, fixed), exposure 1.."
 				  << app->sensor->max_lines() << ", AE up to "
 				  << app->sensor->ae_max() << ")\n";
 			int lines = 0;
@@ -1508,21 +1506,16 @@ static void ae_step(App *app, GstSample *sample)
 	if (step < 0.0 && ae.exposure <= kExposureMin)
 		step = 0.0;
 
-	/* The ceiling is the STREAMING sensor's (rear 4800 of 6396, front 3120). */
+	/* The ceiling is the STREAMING sensor's (rear 3300 of 3308, front 2578). */
 	int ae_max = app->sensor->ae_max();
 
 	/* --- THE LOW-LIGHT LADDER (2.9) -------------------------------------
 	 * A frame's integration time can never exceed its frame length, and the
-	 * mode table fixes that at 3128 lines (front) / 6404 (rear) — so once the
-	 * exposure is at the ceiling the ONLY way to get more light is to
-	 * LENGTHEN THE FRAME: 2x the frame length is 2x the integration time at
-	 * half the frame rate.  Measured 2026-10-21 on the front camera in a dim
-	 * room: VTS 3128 -> 6240 took the frame from luma 43.4 / band 17.9 to
-	 * 48.7 / 24.3 (real light, contrast INTACT), where every ISP-side option
-	 * changed nothing.  Lengthening when dark, and giving the frame rate back
-	 * when not, is what makes a low-light picture usable instead of "bad".
-	 * The highlight guard above (kRawExposureEpsilon) already stops brightening
-	 * when a longer exposure would blow the highlights. */
+	 * mode table fixes that at the 30 fps minimum (front 2586 / rear 3308
+	 * lines).  The 2.9 ladder used to double the frame in a dim room (real
+	 * light at half the frame rate); since 2026-12-09 the cameras are pinned
+	 * to 30 fps, so vts_max == vts_default and the ladder never engages.
+	 * The code is kept for a future selectable low-light mode. */
 	if (step > 0.0 && ae.exposure >= ae_max &&
 	    app->sensor->frame_lines() < app->sensor->vts_max() &&
 	    !af_wants_short_frames(app)) {

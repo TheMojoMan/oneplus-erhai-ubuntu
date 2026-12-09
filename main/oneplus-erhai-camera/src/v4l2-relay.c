@@ -88,11 +88,10 @@ static uint8_t stats_gray[ERHAI_STATS_W * ERHAI_STATS_H];
 static gboolean camera_attached;
 static gboolean exposure_probed;
 static int exposure_probe_tries;
-/* AF runs at the mode table's base frame (rear 6404 -> ~11 fps, front 3128
- * -> ~19 fps) with the AE frozen, so a full coarse+fine sweep costs ~2 s.
- * The sharpness metric is relative: the same sweep on the base-frame image
- * locks at the same focus as the bright low-light ladder image.  The AE is
- * resumed after the sweep and may lengthen the frame for brightness. */
+/* AF runs at the mode table's frame (both sensors ~30 fps since 2026-12-09)
+ * with the AE frozen, so a full coarse+fine sweep takes well under a second.
+ * The sharpness metric is relative, so the same sweep locks the same focus as
+ * a brighter frame.  The frame length is fixed (no low-light VTS ladder). */
 static gboolean af_sweep_prepared;
 
 static const char *camera_for_kind(const char *kind);

@@ -10,9 +10,10 @@
 # The sensor rails are only powered while it streams, so this only does anything
 # with a live preview (Snapshot) open — otherwise the write NAKs.
 #
-# Frame length VTS is fixed at 6404 lines; exposure must stay under it, so the
-# range is 0 .. VTS-8. Near the top the raw can saturate and the soft-ISP may
-# invert ("negative") preview frames — that's the ceiling, back off if seen.
+# Frame length VTS is fixed at 3308 lines (30 fps); exposure must stay under
+# it, so the range is 0 .. VTS-8. Near the top the raw can saturate and the
+# soft-ISP may invert ("negative") preview frames — that's the ceiling, back
+# off if seen.
 # Needs rw on the CCI adapter (udev uaccess grants the active session user).
 # The two CCI masters enumerate in probe order (i2c-10 vs i2c-11 swaps between
 # boots), so NEVER hardcode the bus -- resolve it from the sensor client.
@@ -23,7 +24,7 @@ done)
 BUS=${dev%%-*}
 A=0x36
 LINES_MIN=0
-LINES_MAX=6396		# VTS(6404) - 8; exposure must stay under the frame length
+LINES_MAX=3300		# VTS(3308) - 8; exposure must stay under the frame length
 
 setexp() {
 	l="$1"

@@ -56,8 +56,8 @@ struct sensor_spec {
 };
 
 static const struct sensor_spec sensor_specs[] = {
-	[ERHAI_SENSOR_FRONT] = { "sc820cs", 0x10, 3128, 12512, 0, 3124 },
-	[ERHAI_SENSOR_REAR] = { "sc1320cs", 0x36, 6404, 25616, 1596, 3196 },
+	[ERHAI_SENSOR_FRONT] = { "sc820cs", 0x10, 2586, 2586, 0, 2500 },
+	[ERHAI_SENSOR_REAR] = { "sc1320cs", 0x36, 3308, 3308, 0, 3000 },
 };
 
 struct erhai_sensor {
@@ -488,7 +488,9 @@ int erhai_ae_step(struct erhai_ae *ae, struct erhai_sensor *sensor,
 
 	/* Low-light ladder: once the integration time is at the AE ceiling,
 	 * a longer frame is the only way to get more light; halve it back
-	 * when the scene is bright enough to give the frame rate back. */
+	 * when the scene is bright enough to give the frame rate back.
+	 * Since the 30 fps mode (2026-12-09) vts_max == vts_default, so the
+	 * ladder is inert and the frame rate stays fixed. */
 	if (step > 0.0 && ae->exposure >= ae_max &&
 	    erhai_sensor_vts(sensor) < erhai_sensor_vts_max(sensor) &&
 	    !af_sweep) {
@@ -714,9 +716,10 @@ void erhai_af_start(struct erhai_af *af, struct erhai_lens *lens)
 }
 
 /* Five coarse positions (step 256) and a +-128 fine sweep: 8 lens positions
- * instead of 12, i.e. ~1.6 s at the rear's 6404-line frame rate.  The fine
- * step is half the coarse step, so the true peak between two coarse samples
- * is still bracketed; the focus resolution drops from 64 to 128 steps. */
+ * instead of 12, i.e. well under a second at the fixed 30 fps rear frame.  The
+ * fine step is half the coarse step, so the true peak between two coarse
+ * samples is still bracketed; the focus resolution drops from 64 to 128
+ * steps. */
 void erhai_af_start_fast(struct erhai_af *af, struct erhai_lens *lens)
 {
 	static const int coarse[5] = {
