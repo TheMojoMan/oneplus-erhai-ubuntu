@@ -91,7 +91,8 @@ static int exposure_probe_tries;
 /* AF runs at the mode table's frame (both sensors ~30 fps since 2026-12-09)
  * with the AE frozen, so a full coarse+fine sweep takes well under a second.
  * The sharpness metric is relative, so the same sweep locks the same focus as
- * a brighter frame.  The frame length is fixed (no low-light VTS ladder). */
+ * a brighter frame.  In low light the AE ladder may have lengthened the frame;
+ * af_prepare_sweep returns to the base frame first. */
 static gboolean af_sweep_prepared;
 
 static const char *camera_for_kind(const char *kind);
@@ -276,6 +277,35 @@ static enum erhai_sensor_id sensor_id_for_kind(const char *kind)
 	return ERHAI_SENSOR_FRONT;
 }
 
+/* <config>/erhai/erhaicam.conf [lowlight] front|rear: mean-luma gate for the
+ * low-light VTS ladder (0..1; higher = ladder sooner = brighter but lower
+ * fps).  Read on every camera attach, so an edited file applies to the next
+ * stream without restarting the unit. */
+static double lowlight_luma_from_config(const char *kind)
+{
+	const char *key = strcmp(kind, "rear") ? "front" : "rear";
+	double value = ERHAI_LOWLIGHT_LUMA_DEFAULT;
+	gchar *path = g_build_filename(g_get_user_config_dir(), "erhai",
+				       "erhaicam.conf", NULL);
+	GKeyFile *kf = g_key_file_new();
+
+	if (g_key_file_load_from_file(kf, path, G_KEY_FILE_NONE, NULL)) {
+		gchar *text = g_key_file_get_string(kf, "lowlight", key, NULL);
+
+		if (text) {
+			char *end = NULL;
+			double parsed = g_ascii_strtod(text, &end);
+
+			if (end && *end == '\0' && parsed >= 0.0 && parsed <= 1.0)
+				value = parsed;
+			g_free(text);
+		}
+	}
+	g_key_file_unref(kf);
+	g_free(path);
+	return value;
+}
+
 /* Put the sensor back at the mode table's shortest frame and max exposure
  * before a sweep.  The AE is frozen while af.mode == SWEEP (see
  * on_new_sample), so the focus scores are measured at one constant exposure
@@ -309,6 +339,7 @@ static void camera_attach(void)
 
 	camera_attached = TRUE;
 	erhai_ae_init(&ae);
+	ae.lowlight_luma = lowlight_luma_from_config(camera_kind);
 	erhai_af_init(&af);
 	ae.enabled = !no_ae;
 	af.enabled = !no_af;

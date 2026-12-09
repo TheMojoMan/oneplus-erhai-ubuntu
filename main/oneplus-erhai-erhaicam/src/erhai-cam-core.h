@@ -20,6 +20,9 @@
 #define ERHAI_STATS_H 240
 #define ERHAI_FOCUS_MIN 0
 #define ERHAI_FOCUS_MAX 1023
+/* Default mean-luma gate for the low-light VTS ladder; tunable per camera in
+ * ~/.config/erhai/erhaicam.conf [lowlight] front=/rear= (0..1). */
+#define ERHAI_LOWLIGHT_LUMA_DEFAULT 0.15
 
 enum erhai_sensor_id {
 	ERHAI_SENSOR_FRONT,
@@ -78,6 +81,9 @@ struct erhai_ae {
 	bool measured;
 	double last_luma;
 	double last_hi;
+	/* Mean luma below which the low-light VTS ladder may lengthen the frame
+	 * (tunable via ~/.config/erhai/erhaicam.conf [lowlight] front=/rear=). */
+	double lowlight_luma;
 };
 
 void erhai_ae_init(struct erhai_ae *ae);

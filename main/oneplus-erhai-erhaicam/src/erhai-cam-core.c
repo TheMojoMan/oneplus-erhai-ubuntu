@@ -41,8 +41,10 @@
 /* Only lengthen the frame when the scene is genuinely dark: the 30 fps base
  * frame's max exposure already yields a usable picture down to ~0.15 mean
  * luma.  Without this gate the ladder engages in any normally lit room (the
- * old 11-19 fps base had much longer exposures and hid the difference). */
-#define AE_LOWLIGHT_LUMA 0.15
+ * old 11-19 fps base had much longer exposures and hid the difference).
+ * Tunable at runtime: ~/.config/erhai/erhaicam.conf [lowlight] front=/rear=
+ * (higher = ladder sooner = brighter but lower fps). */
+#define AE_LOWLIGHT_LUMA_DEFAULT ERHAI_LOWLIGHT_LUMA_DEFAULT
 
 #define AF_SETTLE_FRAMES 1
 #define AF_MONITOR_STRIDE 6
@@ -465,6 +467,7 @@ void erhai_ae_init(struct erhai_ae *ae)
 	memset(ae, 0, sizeof(*ae));
 	ae->enabled = true;
 	ae->settle = AE_SETTLE;
+	ae->lowlight_luma = AE_LOWLIGHT_LUMA_DEFAULT;
 }
 
 int erhai_ae_step(struct erhai_ae *ae, struct erhai_sensor *sensor,
@@ -505,7 +508,7 @@ int erhai_ae_step(struct erhai_ae *ae, struct erhai_sensor *sensor,
 	 * Normal light runs at the 30 fps default frame; the ladder doubles
 	 * only in the dark, up to the old maximum line counts. */
 	if (step > 0.0 && ae->exposure >= ae_max &&
-	    ae->last_luma < AE_LOWLIGHT_LUMA &&
+	    ae->last_luma < ae->lowlight_luma &&
 	    erhai_sensor_vts(sensor) < erhai_sensor_vts_max(sensor) &&
 	    !af_sweep) {
 		int vts = erhai_sensor_vts(sensor) * 2;

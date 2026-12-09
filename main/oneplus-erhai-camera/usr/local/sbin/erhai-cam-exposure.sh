@@ -10,10 +10,10 @@
 # The sensor rails are only powered while it streams, so this only does anything
 # with a live preview (Snapshot) open — otherwise the write NAKs.
 #
-# Frame length VTS is fixed at 3308 lines (30 fps); exposure must stay under
-# it, so the range is 0 .. VTS-8. Near the top the raw can saturate and the
-# soft-ISP may invert ("negative") preview frames — that's the ceiling, back
-# off if seen.
+# The 30 fps default frame is 3308 lines (the AE may lengthen it in low light);
+# this manual tool targets the default frame, so exposure must stay under it:
+# range 0 .. VTS-8. Near the top the raw can saturate and the soft-ISP may
+# invert ("negative") preview frames — that's the ceiling, back off if seen.
 # Needs rw on the CCI adapter (udev uaccess grants the active session user).
 # The two CCI masters enumerate in probe order (i2c-10 vs i2c-11 swaps between
 # boots), so NEVER hardcode the bus -- resolve it from the sensor client.

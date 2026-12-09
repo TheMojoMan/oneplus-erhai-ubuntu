@@ -325,6 +325,37 @@ int load_res_choice(const std::vector<ResOption> &opts, const char *key)
 	return idx;
 }
 
+/* [lowlight] front|rear: mean-luma gate for the VTS ladder, 0..1.  Higher =
+ * the ladder engages sooner (brighter, lower fps); 0 disables it.  The relay
+ * reads the same group for the browser cameras. */
+double load_lowlight_luma(bool rear)
+{
+	const std::string path = config_path();
+	double value = kLowLightLuma;
+
+	if (path.empty())
+		return value;
+	GKeyFile *kf = g_key_file_new();
+
+	if (g_key_file_load_from_file(kf, path.c_str(), G_KEY_FILE_NONE,
+				      nullptr)) {
+		gchar *text = g_key_file_get_string(kf, "lowlight",
+						    rear ? "rear" : "front",
+						    nullptr);
+
+		if (text) {
+			char *end = nullptr;
+			const double parsed = g_ascii_strtod(text, &end);
+
+			if (end && *end == '\0' && parsed >= 0.0 && parsed <= 1.0)
+				value = parsed;
+			g_free(text);
+		}
+	}
+	g_key_file_unref(kf);
+	return value;
+}
+
 /* Store ONE camera's choice, leaving the other camera's entry alone (best
  * effort; a read-only HOME is not worth interrupting the camera with). */
 void save_res_choice(bool rear, const ResOption &opt)
@@ -344,8 +375,9 @@ void save_res_choice(bool rear, const ResOption &opt)
 	g_key_file_set_string(kf, kConfigGroup, rear ? "rear" : "front",
 			      value.c_str());
 	g_key_file_set_comment(kf, nullptr, nullptr,
-			       "ErhaiCam settings (video/preview/photo resolution "
-			       "per camera)", nullptr);
+			       "ErhaiCam settings (resolution per camera; "
+			       "[lowlight] front=/rear= mean-luma gate, higher "
+			       "= ladder sooner)", nullptr);
 	gchar *text = g_key_file_to_data(kf, nullptr, nullptr);
 
 	if (text)
@@ -857,6 +889,9 @@ struct Ae {
 	bool measured = false;            /* at least one analysis completed */
 	double last_luma = 0.0;
 	double last_hi = 0.0;
+	/* Mean luma below which the low-light VTS ladder may lengthen the frame;
+	 * from ~/.config/erhai/erhaicam.conf [lowlight] front=/rear= (0..1). */
+	double lowlight_luma = kLowLightLuma;
 };
 
 struct App {
@@ -1250,6 +1285,7 @@ static void sensor_attach(App *app)
 		app->sensor = nullptr;
 	}
 	app->sensor_ok = false;
+	app->ae.lowlight_luma = load_lowlight_luma(app->rear);
 	app->ae.exposure = spec.default_lines;   /* mode table default for now */
 	if (auto path = Sensor::find(spec)) {
 		try {
@@ -1259,7 +1295,9 @@ static void sensor_attach(App *app)
 			std::cout << "Sensor device: " << *path << " (" << spec.name
 				  << ", frame " << spec.vts_default
 				  << " lines (30 fps, low light up to "
-				  << spec.vts_max << "), exposure 1.."
+				  << spec.vts_max << ", ladder luma < "
+				  << app->ae.lowlight_luma
+				  << "), exposure 1.."
 				  << app->sensor->max_lines() << ", AE up to "
 				  << app->sensor->ae_max() << ")\n";
 			int lines = 0;
@@ -1528,7 +1566,7 @@ static void ae_step(App *app, GstSample *sample)
 	 * half the frame rate.  Normal light stays at 30 fps; the ladder doubles
 	 * only while the scene is dark, up to the old maximum line counts. */
 	if (step > 0.0 && ae.exposure >= ae_max &&
-	    ae.last_luma < kLowLightLuma &&
+	    ae.last_luma < ae.lowlight_luma &&
 	    app->sensor->frame_lines() < app->sensor->vts_max() &&
 	    !af_wants_short_frames(app)) {
 		const int vts = std::min(app->sensor->frame_lines() * 2,
