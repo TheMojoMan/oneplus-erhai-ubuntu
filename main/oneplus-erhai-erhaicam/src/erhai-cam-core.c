@@ -38,6 +38,11 @@
 #define AE_GAIN 0.5
 #define AE_MAX_STEP 0.25
 #define AE_RAW_EPSILON 0.02
+/* Only lengthen the frame when the scene is genuinely dark: the 30 fps base
+ * frame's max exposure already yields a usable picture down to ~0.15 mean
+ * luma.  Without this gate the ladder engages in any normally lit room (the
+ * old 11-19 fps base had much longer exposures and hid the difference). */
+#define AE_LOWLIGHT_LUMA 0.15
 
 #define AF_SETTLE_FRAMES 1
 #define AF_MONITOR_STRIDE 6
@@ -500,6 +505,7 @@ int erhai_ae_step(struct erhai_ae *ae, struct erhai_sensor *sensor,
 	 * Normal light runs at the 30 fps default frame; the ladder doubles
 	 * only in the dark, up to the old maximum line counts. */
 	if (step > 0.0 && ae->exposure >= ae_max &&
+	    ae->last_luma < AE_LOWLIGHT_LUMA &&
 	    erhai_sensor_vts(sensor) < erhai_sensor_vts_max(sensor) &&
 	    !af_sweep) {
 		int vts = erhai_sensor_vts(sensor) * 2;
@@ -513,8 +519,8 @@ int erhai_ae_step(struct erhai_ae *ae, struct erhai_sensor *sensor,
 			ae->settle = AE_SETTLE * 2;
 			ae->measured = false;
 			fprintf(stderr,
-				"%s: low light: frame %d lines, exposure %d\n",
-				log_prefix, vts, ae->exposure);
+				"%s: low light: frame %d lines, exposure %d (luma %.2f)\n",
+				log_prefix, vts, ae->exposure, ae->last_luma);
 		}
 		return 0;
 	}

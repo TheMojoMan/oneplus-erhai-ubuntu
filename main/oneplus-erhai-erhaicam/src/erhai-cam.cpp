@@ -143,6 +143,11 @@ constexpr int kExposureAeMax = 3000;     /* rear AE ceiling: AE fallback */
 constexpr int kExposureDefault = kRearSensor.default_lines;
 constexpr double kRawExposureEpsilon = 0.02;  /* highlight window before the
 					       * controller refuses to brighten */
+/* Only lengthen the frame in genuinely dark scenes: the 30 fps base frame's
+ * max exposure is already usable down to ~0.15 mean luma.  Without this gate
+ * the ladder engages in any normally lit room (the old 11-19 fps base had
+ * much longer exposures and hid the difference). */
+constexpr double kLowLightLuma = 0.15;
 
 /* ---- frame analysis / auto-exposure loop -------------------------------- */
 /* The analysis input is a FIXED 320x240 grey frame (a fixed size keeps the
@@ -1523,6 +1528,7 @@ static void ae_step(App *app, GstSample *sample)
 	 * half the frame rate.  Normal light stays at 30 fps; the ladder doubles
 	 * only while the scene is dark, up to the old maximum line counts. */
 	if (step > 0.0 && ae.exposure >= ae_max &&
+	    ae.last_luma < kLowLightLuma &&
 	    app->sensor->frame_lines() < app->sensor->vts_max() &&
 	    !af_wants_short_frames(app)) {
 		const int vts = std::min(app->sensor->frame_lines() * 2,
@@ -1534,7 +1540,8 @@ static void ae_step(App *app, GstSample *sample)
 			ae.settle = kAeSettle * 2;
 			ae.measured = false;
 			std::cerr << "erhai-cam: low light: frame " << vts
-				  << " lines, exposure " << ae.exposure << "\n";
+				  << " lines, exposure " << ae.exposure
+				  << " (luma " << ae.last_luma << ")\n";
 		}
 		return;                       /* re-measure at the new setting */
 	}
