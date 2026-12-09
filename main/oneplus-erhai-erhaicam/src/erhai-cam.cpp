@@ -121,17 +121,18 @@ struct SensorSpec {
 	const char *name;      /* i2c client name — the bus is never hardcoded */
 	int addr;              /* its i2c address */
 	int vts_default;       /* mode-table frame length (VTS, 0x320e/0f) */
-	int vts_max;           /* fixed = vts_default: the 30 fps mode has no ladder */
+	int vts_max;           /* low-light ladder ceiling (old 4x line counts) */
 	int ae_reserve;        /* lines kept free below the frame's end */
 	int default_lines;     /* the mode table's default exposure */
 };
-/* Both sensors run a 30 fps mode: the driver programs a 24 MHz MCLK and the
- * frame length is its 30 fps minimum (rear 3308, front 2586 lines).  The
- * low-light VTS ladder is therefore pinned to vts_default: lengthening the
- * frame would drop the camera below 30 fps. */
-constexpr SensorSpec kRearSensor = { "sc1320cs", 0x36, 3308, 3308, 0, 3000 };
+/* Both sensors run a 30 fps mode at the driver's minimum frame (rear 3308,
+ * front 2586 lines, 24 MHz MCLK).  Normal light stays at 30 fps; in low light
+ * the 2.9 ladder doubles the frame up to the old maximum line counts
+ * (rear 25616, front 12512), i.e. the old low-light integration times at a
+ * lower frame rate. */
+constexpr SensorSpec kRearSensor = { "sc1320cs", 0x36, 3308, 25616, 0, 3000 };
 /* front sc820cs: VTS 0x0a1a = 2586 (driver SC820CS_VTS_DEF) */
-constexpr SensorSpec kFrontSensor = { "sc820cs", 0x10, 2586, 2586, 0, 2500 };
+constexpr SensorSpec kFrontSensor = { "sc820cs", 0x10, 2586, 12512, 0, 2500 };
 /* VTS registers (both sensors, 16-bit big-endian pair) */
 constexpr int kVtsRegHi = 0x320e;
 constexpr int kVtsRegLo = 0x320f;
@@ -578,14 +579,18 @@ public:
 	int vts_max() const { return spec_.vts_max; }
 
 	/* LENGTHEN (or restore) the frame: VTS is the sensor's frame length and the
-	 * ceiling of its integration time, so a longer frame would buy integration
-	 * time at a lower frame rate (0x320e/0f, 16-bit big-endian).  In the 30 fps
-	 * mode vts_max == vts_default, so this is a fixed-frame no-op kept for a
-	 * future selectable low-light mode.  Exposure is clamped to the frame by
-	 * the caller. */
+	 * ceiling of its integration time, so a longer frame buys integration time
+	 * at a lower frame rate (0x320e/0f, 16-bit big-endian).  Normal light keeps
+	 * the 30 fps default; the low-light ladder lengthens up to vts_max.
+	 * Exposure is clamped to the frame by the caller. */
 	bool set_frame_lines(int vts)
 	{
 		vts = std::clamp(vts, spec_.vts_default, spec_.vts_max);
+		/* The sensor ignores a VTS write while the current integration time
+		 * is longer than the new frame; shrink the exposure first. */
+		if (vts < vts_ && exposure_ > vts - 8 &&
+		    !set_exposure_lines(vts - 8))
+			return false;
 		if (!write_reg(kVtsRegHi, vts >> 8) ||
 		    !write_reg(kVtsRegLo, vts & 0xff))
 			return false;
@@ -1061,10 +1066,10 @@ static void wb_detach(App *app);
 /* ------------------------------- autofocus ------------------------------- */
 
 /* The AF sweep needs (kSettleFrames + kScoreFrames) frames per focus step with
- * 9 steps: at the fixed 30 fps frame that is well under a second.  The frame
- * length is no longer lengthened in low light (30 fps mode), so the sweep
- * simply runs at the streaming frame.  ERHAI_CAM_AF_FULLRATE is kept for A/B
- * testing of the settle behaviour. */
+ * 9 steps: at the 30 fps default frame that is well under a second.  In low
+ * light the AE ladder may have lengthened the frame; the sweep first returns
+ * to the base frame (af_wants_short_frames) so each step stays fast.
+ * ERHAI_CAM_AF_FULLRATE is kept for A/B testing of the settle behaviour. */
 static bool af_wants_short_frames(const App *app)
 {
 	static int fullrate = -1;
@@ -1248,7 +1253,8 @@ static void sensor_attach(App *app)
 			app->ae.exposure = app->sensor->ae_max();  /* its ceiling */
 			std::cout << "Sensor device: " << *path << " (" << spec.name
 				  << ", frame " << spec.vts_default
-				  << " lines (30 fps, fixed), exposure 1.."
+				  << " lines (30 fps, low light up to "
+				  << spec.vts_max << "), exposure 1.."
 				  << app->sensor->max_lines() << ", AE up to "
 				  << app->sensor->ae_max() << ")\n";
 			int lines = 0;
@@ -1512,10 +1518,10 @@ static void ae_step(App *app, GstSample *sample)
 	/* --- THE LOW-LIGHT LADDER (2.9) -------------------------------------
 	 * A frame's integration time can never exceed its frame length, and the
 	 * mode table fixes that at the 30 fps minimum (front 2586 / rear 3308
-	 * lines).  The 2.9 ladder used to double the frame in a dim room (real
-	 * light at half the frame rate); since 2026-12-09 the cameras are pinned
-	 * to 30 fps, so vts_max == vts_default and the ladder never engages.
-	 * The code is kept for a future selectable low-light mode. */
+	 * lines).  Once the exposure is at the ceiling, a dim room gets more light
+	 * by DOUBLING THE FRAME: 2x the frame length is 2x integration time at
+	 * half the frame rate.  Normal light stays at 30 fps; the ladder doubles
+	 * only while the scene is dark, up to the old maximum line counts. */
 	if (step > 0.0 && ae.exposure >= ae_max &&
 	    app->sensor->frame_lines() < app->sensor->vts_max() &&
 	    !af_wants_short_frames(app)) {

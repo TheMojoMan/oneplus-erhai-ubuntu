@@ -56,8 +56,8 @@ struct sensor_spec {
 };
 
 static const struct sensor_spec sensor_specs[] = {
-	[ERHAI_SENSOR_FRONT] = { "sc820cs", 0x10, 2586, 2586, 0, 2500 },
-	[ERHAI_SENSOR_REAR] = { "sc1320cs", 0x36, 3308, 3308, 0, 3000 },
+	[ERHAI_SENSOR_FRONT] = { "sc820cs", 0x10, 2586, 12512, 0, 2500 },
+	[ERHAI_SENSOR_REAR] = { "sc1320cs", 0x36, 3308, 25616, 0, 3000 },
 };
 
 struct erhai_sensor {
@@ -298,6 +298,14 @@ bool erhai_sensor_set_vts(struct erhai_sensor *sensor, int vts)
 	if (!sensor)
 		return false;
 	vts = clampi(vts, sensor->spec->vts_default, sensor->spec->vts_max);
+	/* The sensor ignores a VTS write while the current integration time is
+	 * longer than the new frame (it stretches the frame to the exposure).
+	 * Lower the exposure first when shrinking the frame; the caller raises
+	 * it again after the frame change if it wants. */
+	if (vts < sensor->vts && sensor->exposure > vts - 8) {
+		if (!erhai_sensor_set_exposure(sensor, vts - 8))
+			return false;
+	}
 	if (!sensor_write_reg(sensor, VTS_REG_HI, vts >> 8) ||
 	    !sensor_write_reg(sensor, VTS_REG_LO, vts & 0xff))
 		return false;
@@ -489,8 +497,8 @@ int erhai_ae_step(struct erhai_ae *ae, struct erhai_sensor *sensor,
 	/* Low-light ladder: once the integration time is at the AE ceiling,
 	 * a longer frame is the only way to get more light; halve it back
 	 * when the scene is bright enough to give the frame rate back.
-	 * Since the 30 fps mode (2026-12-09) vts_max == vts_default, so the
-	 * ladder is inert and the frame rate stays fixed. */
+	 * Normal light runs at the 30 fps default frame; the ladder doubles
+	 * only in the dark, up to the old maximum line counts. */
 	if (step > 0.0 && ae->exposure >= ae_max &&
 	    erhai_sensor_vts(sensor) < erhai_sensor_vts_max(sensor) &&
 	    !af_sweep) {
@@ -716,7 +724,7 @@ void erhai_af_start(struct erhai_af *af, struct erhai_lens *lens)
 }
 
 /* Five coarse positions (step 256) and a +-128 fine sweep: 8 lens positions
- * instead of 12, i.e. well under a second at the fixed 30 fps rear frame.  The
+ * instead of 12, i.e. well under a second at the 30 fps rear base frame.  The
  * fine step is half the coarse step, so the true peak between two coarse
  * samples is still bracketed; the focus resolution drops from 64 to 128
  * steps. */
