@@ -402,8 +402,16 @@ int v4l2_dec_open(struct v4l2_dec *d, const char *dev,
 	d->width = width;
 	d->height = height;
 	d->cap_pixfmt = cap_pixelformat;
-	d->cap_request = pixelformat == V4L2_PIX_FMT_AV1 ? AV1_CAP_BUFFERS :
-		CAP_BUFFERS;
+	if (pixelformat == V4L2_PIX_FMT_AV1)
+		/* 32 capture buffers keep the reference-heavy 4K streams
+		 * flowing, but above 4K they plus the 11 internal 50 MiB DPB
+		 * buffers exhaust the VPU DMA/IOVA window at streamon (8K
+		 * fails on the 4th DPB allocation); the capture ring there
+		 * only needs the DPB depth. */
+		d->cap_request = (uint64_t)width * height > 4096ULL * 2160 ?
+			11 : AV1_CAP_BUFFERS;
+	else
+		d->cap_request = CAP_BUFFERS;
 
 	/* AV1 Main is the only profile the firmware accepts; the level/tier
 	 * menu defaults already match it, but set both explicitly so a stale

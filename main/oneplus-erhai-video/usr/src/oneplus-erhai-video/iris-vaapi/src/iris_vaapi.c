@@ -380,7 +380,7 @@ iris_vaGetConfigAttributes(VADriverContextP ctx, VAProfile profile,
 			break;
 		case VAConfigAttribMaxPictureWidth:
 		case VAConfigAttribMaxPictureHeight:
-			attrib_list[i].value = 4096;
+			attrib_list[i].value = 8192;
 			break;
 		case VAConfigAttribDecAV1Features:
 			/* Large-scale-tile mode is not synthesized. */
@@ -1119,7 +1119,7 @@ iris_vaQuerySurfaceAttributes(VADriverContextP dpy, VAConfigID config,
 	attrs[want++] = (VASurfaceAttrib){
 		.type = VASurfaceAttribMaxWidth,
 		.flags = VA_SURFACE_ATTRIB_GETTABLE,
-		.value.type = VAGenericValueTypeInteger, .value.value.i = 4096 };
+		.value.type = VAGenericValueTypeInteger, .value.value.i = 8192 };
 	attrs[want++] = (VASurfaceAttrib){
 		.type = VASurfaceAttribMinHeight,
 		.flags = VA_SURFACE_ATTRIB_GETTABLE,
@@ -1127,7 +1127,7 @@ iris_vaQuerySurfaceAttributes(VADriverContextP dpy, VAConfigID config,
 	attrs[want++] = (VASurfaceAttrib){
 		.type = VASurfaceAttribMaxHeight,
 		.flags = VA_SURFACE_ATTRIB_GETTABLE,
-		.value.type = VAGenericValueTypeInteger, .value.value.i = 4096 };
+		.value.type = VAGenericValueTypeInteger, .value.value.i = 8192 };
 
 	if (attrib_list) {
 		if (*num_attribs < want) {
