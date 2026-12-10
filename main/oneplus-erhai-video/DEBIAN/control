@@ -1,5 +1,5 @@
 Package: oneplus-erhai-video
-Version: 1.16
+Version: 1.17
 Section: video
 Priority: optional
 Architecture: arm64
@@ -137,3 +137,14 @@ Description: Hardware video decoding for the OnePlus Pad 3 (erhai, SM8750)
  client logged "Qualcomm Iris SM8150 (V4L2)" on the erhai; it is now
  "Qualcomm Iris SM8750 (V4L2) 0.1.1" (vaQueryVendorString only -- nothing in
  the driver was SM8150-specific).  No decode change.
+ 1.17 (2026-12-10): AV1 above 4K.  The VA-API config and surface limits are
+ raised from 4096 to 8192, and the AV1 capture ring is sized from the
+ resolution (32 buffers up to 4K, 11 above it) so the 11 internal 50 MiB
+ DPB buffers do not exhaust the VPU DMA/IOVA window at streamon.  With the
+ matching iris kernel change (AV1 HFI level 31/auto and the resolution-
+ dependent output min count; 7.3.6 +b7 and 7.4-rc6 +b3), 7680x4320 AV1
+ decodes bit-exactly against dav1d.  The level/memory behaviour follows the
+ downstream WOA qcom_gpu driver in AnyLaySys/woa_oneplus_ace5_pro
+ (src/qcom-gpu/iris.c), as exercised by the OnePlus Pad 2 Pro WOA project
+ (github.com/zlj857857-alt/onepluspad-2pro-woa); no code was copied
+ verbatim.
