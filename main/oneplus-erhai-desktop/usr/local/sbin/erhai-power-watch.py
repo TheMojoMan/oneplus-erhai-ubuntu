@@ -71,6 +71,7 @@ SS_DEST = 'org.gnome.ScreenSaver'
 SS_PATH = '/org/gnome/ScreenSaver'
 INTEGRITY_MIN_GAP_S = 3.0             # at most one re-assert per this many s
 INTEGRITY_PRESS_SUPPRESS_S = 5.0      # ignore the detectors around a press
+INTEGRITY_ACTION_SUPPRESS_S = 4.0     # ignore them while/after re-asserting too
 INTEGRITY_WARN_AFTER = 10             # shout when the blank keeps being undone
 MON_RETRY_S = 15.0                    # how often to look for the session bus
 MON_MAX_TRIES = 40                    # give up after this many failed starts
@@ -458,6 +459,16 @@ class BlankIntegrity:
     The action is `erhai-panel-power.sh reassert [--cycle]` and nothing else: the
     marker, the brightness MEMORY and the GPU park belong to the press that
     started the blank, so this must not touch them.
+
+    A detector event that arrives while the blank is being taken (the 5 s press
+    window) is NOT dropped any more, it is DEFERRED (2026-12-14, boot 2db0ea73):
+    the owner power-key blanked at 01:47:15 and 2 s later a pogo-keyboard detach
+    made GNOME change session mode, which re-enabled the CRTC
+    (`nvt_ts_panel_power_on` 01:47:18) - inside the press window, so the blank
+    integrity monitor ignored the only event it was ever going to get and the
+    panel stayed enabled behind a 0 backlight for the rest of the night.  The
+    deferred answer only happens while the blank is still OURS; a press that
+    wakes the panel clears the state first, so its own events are dropped.
     """
 
     def __init__(self, guard, script=None, min_gap=INTEGRITY_MIN_GAP_S,
@@ -475,6 +486,7 @@ class BlankIntegrity:
         self.actions = 0
         self.warned = False
         self.kmsg_pending = b''      # a record can be split across two reads
+        self.pending = set()         # kinds seen while we could not act
 
     def blanked(self):
         return bool(self.guard is not None and self.guard.blanked())
@@ -491,12 +503,21 @@ class BlankIntegrity:
         self.suppress_until = self.now() + seconds
 
     def decide(self, kind):
-        """kind -> argv to run, or None (not blanked / suppressed / rate limited)."""
+        """kind -> argv to run, or None (not blanked / suppressed / rate limited).
+
+        An event we cannot answer yet is remembered in `pending` and answered by
+        tick() once the press window is over (see the class docstring).
+        """
         if not self.blanked():
+            # Not ours (a press that woke the panel cleared the state first) or
+            # nothing is waiting: nothing to protect, and no stale deferral.
+            self.pending.clear()
             return None
         if self.now() < self.suppress_until:
+            self.pending.add(kind)
             return None
         if self.last is not None and (self.now() - self.last) < self.min_gap:
+            self.pending.add(kind)
             return None
         self.last = self.now()
         return self.script + ['reassert'] + (['--cycle'] if kind == 'panel-on' else [])
@@ -505,6 +526,7 @@ class BlankIntegrity:
         cmd = self.decide(kind)
         if cmd is None:
             return None
+        self.pending.clear()
         self.actions += 1
         log(f'blank integrity: {kind} while the blank is ours -> '
             f'{" ".join(cmd[-2:])} (action #{self.actions})')
@@ -512,8 +534,26 @@ class BlankIntegrity:
             self.warned = True
             log('blank integrity: the blank keeps being undone - look for a stuck '
                 'input device or a repeating panel re-enable')
+        # `reassert --cycle` deactivates the screensaver, which makes the
+        # compositor enable the CRTC once - that panel-on is OUR OWN round trip
+        # and must not start another action (it would cycle forever).
+        self.suppress(INTEGRITY_ACTION_SUPPRESS_S)
         self.runner(cmd)
         return cmd
+
+    def tick(self):
+        """Answer the detectors a press window (or the rate limit) made us drop.
+
+        Called from the main loop (~1/s) and only ever acts while the blank is
+        still ours; 'panel-on' wins because it needs the --cycle round trip.
+        """
+        if not self.pending:
+            return None
+        if not self.blanked():
+            self.pending.clear()
+            return None
+        kind = 'panel-on' if 'panel-on' in self.pending else 'session-awake'
+        return self.act(kind)
 
     def feed_kmsg(self, data):
         """Consume a /dev/kmsg chunk ('prio,seq,ts,flags;message') and act."""
@@ -911,9 +951,12 @@ def main(argv=None):
                     # A press is OUR transition: ignore the detectors
                     # for its duration (the lit-panel-with-state window
                     # would otherwise start a re-assert), and protect a
-                    # fresh blank the moment it exists.
+                    # fresh blank the moment it exists.  Anything we were
+                    # about to answer is moot now: a blank tears the CRTC
+                    # down itself, a wake clears the state.
                     integrity.suppress(INTEGRITY_PRESS_SUPPRESS_S)
                     integrity.last = None
+                    integrity.pending.clear()
                 t0 = time.monotonic()
                 run_toggle(panel_cmd, guard)
                 return time.monotonic() - t0
@@ -1014,6 +1057,8 @@ def main(argv=None):
                         pump_ss()
                 if guard is not None:
                     guard.sync()
+                if integrity is not None:
+                    integrity.tick()
                 # the press-and-hold escape is measured on this tick (one second)
                 hold.check()
     finally:

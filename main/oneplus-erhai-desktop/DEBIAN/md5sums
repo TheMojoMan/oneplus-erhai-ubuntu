@@ -55,7 +55,7 @@ c01ca798c86aa860863e0b5d0742af57  usr/local/sbin/erhai-panel-power.sh
 94814a5165a6a1cb2fa0034be7a96c01  usr/local/sbin/erhai-panel-state-migrate.sh
 67ce8778d280768ed97078a7852b366a  usr/local/sbin/erhai-pogo-activate.sh
 de6e899429cb709ba3d5c3828db2f9a1  usr/local/sbin/erhai-pogo-osk.py
-9e2bbee2283abafa1ccfc1c0d3fdcf39  usr/local/sbin/erhai-power-watch.py
+086603000cdf8780e93a6af7772a7d14  usr/local/sbin/erhai-power-watch.py
 b60c6831263f6164fa46fc842d14931a  usr/local/sbin/erhai-rtc-sync.py
 a7174783bd79ce1e30fc65e1ea11f858  usr/local/sbin/erhai-suspend-gnome.sh
 5b0bbb0f43ad559ffc0ee5ff7b35b578  usr/local/sbin/erhai-suspend-s2idle.sh

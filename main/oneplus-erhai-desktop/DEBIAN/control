@@ -1,5 +1,5 @@
 Package: oneplus-erhai-desktop
-Version: 2.41
+Version: 2.41-test-04
 Section: utils
 Priority: optional
 Architecture: all
@@ -291,7 +291,10 @@ Description: Desktop glue for the OnePlus Pad 3 (erhai)
  marker BEFORE it lights the panel: a lit panel next to a "blanked" marker is
  exactly the window in which the blank-integrity monitor would start a re-assert
  in the middle of a restore, and it no longer exists; the monitor additionally
- ignores both detectors for 5 s around a press.  Tests: tmp/folio-test/selftest.sh
+ ignores both detectors for 5 s around a press (an event that lands in that
+ window is queued and answered once it is over, 2.42 — the 2026-12-14 01:47
+ pogo detach re-enabled the panel 2 s after a power-key blank and was dropped).
+ Tests: tmp/folio-test/selftest.sh
  32 checks (H-M = the cover-open ownership rules incl. the opt-out and the
  idle-DPMS case) + blank-integrity-test.py 44.
  Since 2.20 the two blank markers are ONE owner-tagged state file:
