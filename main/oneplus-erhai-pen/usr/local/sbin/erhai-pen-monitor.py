@@ -270,6 +270,7 @@ class Watcher:
         self._last_present = None
         self._mac_attempts = 0
         self._mac_retry_id = None
+        self._scans = []          # live scan Popen handles, reaped by _reap_scans()
         self.known_addrs = set()
         try:
             with open(os.path.join(STATE_DIR, "known_addrs"),
@@ -293,11 +294,24 @@ class Watcher:
         except OSError as e:
             return -1, str(e)
 
+    def _reap_scans(self):
+        # bluetoothctl exits by itself once its -t timeout expires; an unwaited
+        # Popen would sit as a zombie until CPython's next Popen/GC.  Reap every
+        # finished scan, keep the live handles, never drop one unwaited.
+        for p in list(self._scans):
+            try:
+                done = p.poll() is not None
+            except OSError:
+                done = True
+            if done:
+                self._scans.remove(p)
+
     def scan_once(self):
         n = max(1, min(30, int(self.cfg.get("SCAN_SECONDS", "6"))))
+        self._reap_scans()
         try:
-            subprocess.Popen(["bluetoothctl", "-t", str(n), "scan", "on"],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._scans.append(subprocess.Popen(["bluetoothctl", "-t", str(n), "scan", "on"],
+                                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         except OSError as e:
             log.warning("scan launch failed: %s", e)
 
@@ -340,6 +354,7 @@ class Watcher:
     def _charger_tick(self):
         if self.stopping:
             return GLib.SOURCE_REMOVE
+        self._reap_scans()
         present = self._charger_int("pen_present")
         if present is None:
             return GLib.SOURCE_CONTINUE
