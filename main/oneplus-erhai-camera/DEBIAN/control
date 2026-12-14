@@ -1,5 +1,5 @@
 Package: oneplus-erhai-camera
-Version: 1.7-test-01
+Version: 1.8
 Section: utils
 Priority: optional
 Architecture: arm64
@@ -20,7 +20,7 @@ Description: Camera bring-up for the OnePlus Pad 3 (erhai)
  i2c helper scripts stay as manual CLI tools.
  VCM writes are granted to the desktop user via the included udev uaccess
  rules (CCI adapter + lens subdev); requires the kernel cn3927 module.
- 1.7-test-01 STOPS THE IDLE RELAY BURNING A CORE.  The on-demand check
+ 1.8 STOPS THE IDLE RELAY BURNING A CORE.  The on-demand check
  swept /proc every 400 ms (26k readlinkat per pass, ~2 % of a core - 42 s
  CPU per 32 min - on BOTH relays with no camera open), i.e. a constant
  drain on battery that nothing needed.  The loopback node is now watched
