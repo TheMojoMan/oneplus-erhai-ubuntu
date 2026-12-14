@@ -1,5 +1,5 @@
 Package: oneplus-erhai-pen
-Version: 0.5-test-01
+Version: 0.6
 Section: misc
 Priority: optional
 Architecture: all
@@ -23,11 +23,11 @@ Description: OnePlus pen (stylus) support for the OnePlus Pad 3 (erhai)
  coil for instant reconnects; new `erhai-pen charger` CLI.  Since 0.5 the
  monitor also feeds the pen's BLE SoC into the coil driver's writable rx_soc
  knob, so the driver stops charging the pen at 100% and re-arms charging once
- the pen has drained below the threshold (kernel +b17).  0.5-test-01 reaps the
- `bluetoothctl scan` helper the attach path and the periodic sweep start: the
- exited helper used to linger as a zombie until the next spawn, now every
- finished scan is waited on, at the latest one charger tick (2 s) later.  Scan
- behaviour (argv, DEVNULL stdio, -t <SCAN_SECONDS>) is unchanged.  The pen
+ the pen has drained below the threshold (kernel +b17).  Since 0.6 the monitor
+ reaps the `bluetoothctl scan` helper the attach path and the periodic sweep
+ start: the exited helper used to linger as a zombie until the next spawn, now
+ every finished scan is waited on, at the latest one charger tick (2 s) later.
+ Scan behaviour (argv, DEVNULL stdio, -t <SCAN_SECONDS>) is unchanged.  The pen
  tip/position/pressure path stays in the NT36536 in-cell digitizer (touch
  driver), as on stock.  Package README:
  /usr/share/oneplus-erhai-pen/README.md
