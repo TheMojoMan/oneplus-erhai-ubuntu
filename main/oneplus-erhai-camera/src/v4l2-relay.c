@@ -46,6 +46,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/inotify.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -77,6 +78,19 @@ static const char *camera_default;
 static char camera_kind[16];
 static gboolean no_ae;
 static gboolean no_af;
+
+/* Consumer detection.  Sweeping /proc (consumers_of) costs ~22 ms of system
+ * time per pass - 26k readlinkat, measured with strace on 2026-12-14 - and it
+ * ran 2.5x/s per relay, i.e. ~2 % of a core on each of the two relays for a
+ * camera nobody had open (42 s CPU in 32 min).  inotify on the loopback node
+ * answers the same question for free: the kernel reports every open/close as
+ * an event and the 400 ms tick only drains the queue.  The sweep stays, but
+ * only as the startup/lost-watch decision and a slow correction pass. */
+#define CONSUMER_RESCAN_S 30
+static int inotify_fd = -1;
+static int consumer_count;
+static gboolean consumer_rescan;
+static gint64 consumer_rescan_us;
 
 /* AE/AF: the shared ErhaiCam core drives the sensor and the rear lens from
  * the frames this relay already maps.  No helper process, no FIFO. */
@@ -646,6 +660,99 @@ static unsigned consumers_of(const char *path)
 	return count;
 }
 
+/* Watch the loopback node for opens/closes.  Called after v4l2_output_init()
+ * has opened its own fd, so the relay's own handle is not counted. */
+static void consumer_watch_setup(void)
+{
+	inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+	if (inotify_fd < 0) {
+		fprintf(stderr, "relay: inotify unavailable (%s), polling /proc\n",
+			strerror(errno));
+		return;
+	}
+	if (inotify_add_watch(inotify_fd, device_path,
+			      IN_OPEN | IN_CLOSE | IN_DELETE_SELF |
+			      IN_MOVE_SELF) < 0) {
+		/* no /proc polling fallback for a device node: just drop the
+		 * watch, consumers() falls back to the sweep then */
+		fprintf(stderr, "relay: cannot watch %s (%s), polling /proc\n",
+			device_path, strerror(errno));
+		close(inotify_fd);
+		inotify_fd = -1;
+	}
+}
+
+static void consumer_watch_lost(void)
+{
+	if (inotify_fd < 0)
+		return;
+	close(inotify_fd);
+	inotify_fd = -1;
+	consumer_count = 0;
+	consumer_rescan = TRUE;
+	/* the node may be back already (module reload): re-arm the watch and
+	 * let the next tick decide; if that fails we stay on /proc sweeps */
+	consumer_watch_setup();
+}
+
+static void consumer_watch_drain(void)
+{
+	char buf[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
+	ssize_t len;
+
+	for (;;) {
+		char *p;
+
+		len = read(inotify_fd, buf, sizeof(buf));
+		if (len < 0 && errno == EINTR)
+			continue;
+		if (len <= 0)
+			return;
+
+		for (p = buf; p < buf + len; ) {
+			const struct inotify_event *ev =
+				(const struct inotify_event *)p;
+
+			if (ev->mask & IN_OPEN) {
+				consumer_count++;
+			} else if (ev->mask & (IN_CLOSE_WRITE |
+					       IN_CLOSE_NOWRITE)) {
+				if (consumer_count > 0)
+					consumer_count--;
+			}
+			if (ev->mask & (IN_DELETE_SELF | IN_MOVE_SELF |
+					IN_UNMOUNT | IN_IGNORED)) {
+				consumer_watch_lost();
+				return;
+			}
+			p += sizeof(*ev) + ev->len;
+		}
+	}
+}
+
+/* How many other processes hold the loopback open right now. */
+static unsigned consumers_now(void)
+{
+	gint64 now;
+
+	if (inotify_fd >= 0) {
+		consumer_watch_drain();
+		now = g_get_monotonic_time();
+		if (!consumer_rescan &&
+		    now - consumer_rescan_us <
+			    CONSUMER_RESCAN_S * G_TIME_SPAN_SECOND)
+			return (unsigned)consumer_count;
+	}
+
+	/* First pass, a lost watch, or the periodic correction: one sweep
+	 * costs ~22 ms, so at most 1/30 s of them.  It also catches a
+	 * consumer that was already attached when a restarted relay came up. */
+	consumer_count = (int)consumers_of(device_path);
+	consumer_rescan = FALSE;
+	consumer_rescan_us = g_get_monotonic_time();
+	return (unsigned)consumer_count;
+}
+
 static gboolean on_tick(gpointer data)
 {
 	char kind[16];
@@ -673,7 +780,7 @@ static gboolean on_tick(gpointer data)
 	if (!gst_pipeline && pipeline_build(camera_default) < 0)
 		return G_SOURCE_CONTINUE;
 
-	consumers = consumers_of(device_path);
+	consumers = consumers_now();
 
 	if (consumers && !pipeline_playing) {
 		gint64 now = g_get_monotonic_time();
@@ -884,6 +991,10 @@ int main(int argc, char **argv)
 	}
 
 	device_path = device;
+	/* After v4l2_output_init(): the relay's own open must not count as a
+	 * consumer.  A consumer that was already attached (a browser surviving
+	 * a relay restart) is found by the first sweep. */
+	consumer_watch_setup();
 	main_loop = g_main_loop_new(NULL, FALSE);
 	fprintf(stderr, "relay: %s (%s) -> %s (%ux%u@%u), on demand\n",
 		camera ? camera : "default camera", camera_kind, device,

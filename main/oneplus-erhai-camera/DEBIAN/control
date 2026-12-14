@@ -1,5 +1,5 @@
 Package: oneplus-erhai-camera
-Version: 1.7
+Version: 1.7-test-01
 Section: utils
 Priority: optional
 Architecture: arm64
@@ -20,6 +20,15 @@ Description: Camera bring-up for the OnePlus Pad 3 (erhai)
  i2c helper scripts stay as manual CLI tools.
  VCM writes are granted to the desktop user via the included udev uaccess
  rules (CCI adapter + lens subdev); requires the kernel cn3927 module.
+ 1.7-test-01 STOPS THE IDLE RELAY BURNING A CORE.  The on-demand check
+ swept /proc every 400 ms (26k readlinkat per pass, ~2 % of a core - 42 s
+ CPU per 32 min - on BOTH relays with no camera open), i.e. a constant
+ drain on battery that nothing needed.  The loopback node is now watched
+ with inotify (IN_OPEN/IN_CLOSE): those events maintain the consumer count
+ for free, and the /proc sweep is only the startup decision, a lost-watch
+ recovery and a 30 s correction pass.  Behaviour is unchanged: a consumer
+ still starts and stops the camera within a tick.
+ .
  1.6 ADDS THE 7.4-RC4 LOOPBACK MODULE.  The prebuilt v4l2loopback 0.15.4
  module for the 7.4-rc4 line (7.4.0-rc4-sm8750-themojoman) is shipped next to
  the 7.3.6 one, and postinst/postrm depmod every installed kernel line instead
