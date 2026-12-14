@@ -1,5 +1,5 @@
 Package: oneplus-erhai-desktop
-Version: 2.41-test-04
+Version: 2.42
 Section: utils
 Priority: optional
 Architecture: all
@@ -492,3 +492,14 @@ Description: Desktop glue for the OnePlus Pad 3 (erhai)
  sink and no charger online.  Measured 2026-11-28: a WD Elements 5 TB did not
  enumerate after a resume until that restart, and enumerated as USB 3 SuperSpeed
  right after it.
+ 2.42 makes the POWER-KEY BLANK STICK, measured on 2026-12-13 -> 12-14.  The
+ power-key blank and the blank-integrity monitor disagreed about 01:47:15: a
+ pogo-keyboard detach 2 s after the press made GNOME change session mode,
+ which re-enabled the CRTC behind a 0 backlight, and the monitor had ignored
+ both detectors for 5 s because the press was its own transition - the panel
+ stayed enabled for the rest of the night.  A detector event that lands in
+ that window is now DEFERRED and answered by the 1/s tick once the window is
+ over, but only while the blank is still ours; a press clears whatever was
+ pending, and `reassert --cycle` suppresses the detectors for 4 s so its own
+ round trip cannot start the next cycle.  Worth ~1 W: an erased blank was what
+ turned an 0.8 W dark-awake pad into a 1.9 W night.
