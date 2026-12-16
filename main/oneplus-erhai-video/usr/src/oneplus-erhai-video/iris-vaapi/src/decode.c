@@ -32,8 +32,12 @@
  * user-visible pause is the best signal that a client reused its VAContext
  * across a seek.  Every codec drains and reopens its firmware session at this
  * boundary while preserving the monotonically increasing private timestamp
- * epoch across the restart. */
-#define IRIS_SEEK_GAP_NS		100000000ULL
+ * epoch across the restart.  A fast-decoding 24 fps stream is submitted by
+ * Chromium in ~8-frame bursts, leaving ~333 ms gaps between bursts; at 100 ms
+ * every keyframe aligned with a burst boundary looked like a seek and restarted
+ * the session (and broke on the hidden altref frame that follows a VP9
+ * keyframe).  A real YouTube seek measured ~1 s; 500 ms sits between the two. */
+#define IRIS_SEEK_GAP_NS		500000000ULL
 
 #ifndef ALIGN_TO
 #define ALIGN_TO(x, a) (((x) + (a) - 1) & ~((a) - 1))
@@ -2266,6 +2270,46 @@ has_start_code(const uint8_t *p, size_t len)
 	return 0;
 }
 
+/* Decode the leading bits of the VP9 uncompressed frame header.  Bit
+ * positions depend on the profile because profile 3 carries an extra
+ * reserved_zero bit; show_frame tells whether the picture is displayed or
+ * merely stored as a reference (a hidden altref frame). */
+static int
+vp9_header_info(const struct iris_decode_ctx *ctx, unsigned int *profile,
+		int *show_existing, int *frame_type, int *show_frame)
+{
+	uint8_t b;
+
+	if (!ctx->slice_len)
+		return 0;
+	b = ctx->slice_data[0];
+	/* VP9's uncompressed header is packed most-significant bit first. */
+	if ((b >> 6) != 2) /* frame_marker */
+		return 0;
+	*profile = ((b >> 5) & 1) | (((b >> 4) & 1) << 1);
+	*show_existing = (b >> (*profile == 3 ? 2 : 3)) & 1;
+	if (*show_existing) {
+		*frame_type = -1;
+		*show_frame = 1;
+		return 1;
+	}
+	*frame_type = (b >> (*profile == 3 ? 1 : 2)) & 1;
+	*show_frame = (b >> (*profile == 3 ? 0 : 1)) & 1;
+	return 1;
+}
+
+static int
+is_vp9_hidden_picture(const struct iris_decode_ctx *ctx)
+{
+	unsigned int profile;
+	int show_existing, frame_type, show_frame;
+
+	if (!vp9_header_info(ctx, &profile, &show_existing, &frame_type,
+			     &show_frame))
+		return 0;
+	return !show_existing && !show_frame;
+}
+
 /* Identify independently decodable pictures that can safely start a fresh
  * stateful V4L2 session.  This is also the only signal the VA driver sees for
  * Chromium seeks because the software decoder reset is not forwarded through
@@ -2284,22 +2328,14 @@ is_random_access_picture(const struct iris_decode_ctx *ctx)
 	}
 
 	if (ctx->out_pixfmt == V4L2_PIX_FMT_VP9) {
-		unsigned int profile, show_existing, frame_type;
-		uint8_t b;
+		unsigned int profile;
+		int show_existing, frame_type, show_frame;
 
-		if (!ctx->slice_len)
+		if (!vp9_header_info(ctx, &profile, &show_existing, &frame_type,
+				     &show_frame))
 			return 0;
-		b = ctx->slice_data[0];
-		/* VP9's uncompressed header is packed most-significant bit first.
-		 * Profile 0 key/inter frames commonly start with 0x82/0x86: the
-		 * frame_marker is bits 7..6 and frame_type is bit 2. */
-		if ((b >> 6) != 2) /* frame_marker */
-			return 0;
-		profile = ((b >> 5) & 1) | (((b >> 4) & 1) << 1);
-		show_existing = (b >> (profile == 3 ? 2 : 3)) & 1;
 		if (show_existing)
 			return 0;
-		frame_type = (b >> (profile == 3 ? 1 : 2)) & 1;
 		return frame_type == 0;
 	}
 
@@ -3965,6 +4001,7 @@ iris_decode_end_impl(struct iris_decode_ctx *ctx)
 	    ctx->dec_started);
 	size_t au_len = 0, au_cap;
 	int n, ret;
+	int vp9_hidden = 0;
 	static const uint8_t sc4[4] = { 0, 0, 0, 1 };
 
 	if (!ctx->have_pic && ctx->out_pixfmt != V4L2_PIX_FMT_VP9 &&
@@ -3974,6 +4011,36 @@ iris_decode_end_impl(struct iris_decode_ctx *ctx)
 	    ctx->hevc_slice_next != ctx->hevc_slice_count)
 		return -1;
 	random_access = is_random_access_picture(ctx);
+	if (ctx->out_pixfmt == V4L2_PIX_FMT_VP9) {
+		vp9_hidden = is_vp9_hidden_picture(ctx);
+		if (vp9_hidden)
+			DBG("[end] target=%u vp9 hidden frame\n",
+			    ctx->current_target);
+	}
+
+	/* After an EOS drain (stall recovery or a flush timeout) the session
+	 * can only be reopened at an independently decodable picture.  Do not
+	 * feed inter frames into a fresh firmware session: they have no
+	 * references and v4l2_dec_start() waits for a SOURCE_CHANGE that
+	 * never comes.  Serve the target's previous contents until the next
+	 * random-access picture restarts the session. */
+	if (ctx->eos_sent && !random_access) {
+		struct iris_surface *st = find_surface(ctx, ctx->current_target);
+
+		if (st) {
+			surface_finish_write(&ctx->dec, st);
+			st->decoded = 1;
+			st->queued = 1;
+			st->owner = ctx;
+		}
+		DBG("[end] target=%u eos recovery: skipping non-key frame\n",
+		    ctx->current_target);
+		ctx->slice_len = 0;
+		ctx->have_pic = 0;
+		ctx->have_hevc_pic = 0;
+		ctx->last_submit_ns = monotonic_ns();
+		return 0;
+	}
 
 	/* Stateful firmware may retain pictures from before a Chromium seek because
 	 * decoder Reset() has no libva counterpart.  At the first safe random-access
@@ -4278,7 +4345,7 @@ iris_decode_end_impl(struct iris_decode_ctx *ctx)
 	 * to release the real target, then wait briefly for that real completion.
 	 * The duplicate has its own timestamp but no target-ring mapping, so its
 	 * eventual CAPTURE output is recycled rather than exposed to Chrome. */
-	if (ctx->out_pixfmt == V4L2_PIX_FMT_VP9 && random_access) {
+	if (ctx->out_pixfmt == V4L2_PIX_FMT_VP9 && random_access && !vp9_hidden) {
 		uint64_t prime_ts = (ctx->seq + 1000) * 1000000000ULL;
 
 		for (int spin = 0; spin < 100; spin++) {
@@ -4304,7 +4371,7 @@ iris_decode_end_impl(struct iris_decode_ctx *ctx)
 	 * the target's pre-seek pixels.  One show_existing_frame AU pushes that first
 	 * inter frame out without decoding a duplicate or changing VP9 references. */
 	if (ctx->out_pixfmt == V4L2_PIX_FMT_VP9 &&
-	    ctx->vp9_seek_barrier && !random_access) {
+	    ctx->vp9_seek_barrier && !random_access && !vp9_hidden) {
 		uint8_t show_existing[2];
 		size_t show_existing_len = vp9_show_existing_au(ctx, show_existing);
 		uint64_t barrier_ts = (ctx->seq + 1000) * 1000000000ULL;
@@ -4339,7 +4406,7 @@ iris_decode_end_impl(struct iris_decode_ctx *ctx)
 	if (ret)
 		return ret;
 	if (ctx->out_pixfmt == V4L2_PIX_FMT_VP9 &&
-	    (random_access || vp9_barrier_submitted)) {
+	    ((random_access && !vp9_hidden) || vp9_barrier_submitted)) {
 		ret = wait_surface_ready(ctx, ctx->current_target, 20);
 		if (ret) {
 			DBG("[vp9-barrier] target=%u wait incomplete: %d\n",
