@@ -53,6 +53,9 @@ struct v4l2_dec {
 	int streaming_cap;		/* CAPTURE queue streamed */
 	int cap_changed;		/* renegotiated since last check */
 	int eos;
+	int draining;			/* explicit DEC_CMD_STOP drain pending */
+	int drc_finish;			/* DRC LAST taken, re-setup pending */
+	unsigned int drc_last_index;	/* buffer to requeue while still in DRC */
 	unsigned int cap_request;	/* CAPTURE buffers to request */
 };
 

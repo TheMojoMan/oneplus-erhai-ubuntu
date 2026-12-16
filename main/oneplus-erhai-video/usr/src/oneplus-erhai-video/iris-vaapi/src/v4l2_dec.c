@@ -359,6 +359,36 @@ static int v4l2_dec_setup_capture(struct v4l2_dec *d)
 	return 0;
 }
 
+/* Complete the implicit source-change drain: once LAST has been dequeued the
+ * old CAPTURE pipeline is stopped.  Requeue that buffer first while the kernel
+ * still has DRC/DRC_LAST set: iris_vb2_buf_queue() completes it with LAST and
+ * sets the driver's last_buffer_dequeued flag, so STREAMON after the CAPTURE
+ * renegotiation does not complete the first buffer of the new queue with a
+ * synthetic LAST (which would poison the vb2 queue and make later DQBUF
+ * return -EPIPE). */
+static int v4l2_dec_finish_drc(struct v4l2_dec *d, unsigned int last_index)
+{
+	struct v4l2_format fmt;
+	int ret;
+
+	d->drc_finish = 0;
+	ret = v4l2_dec_qcap_idx(d, last_index);
+	if (ret)
+		return ret;
+
+	memset(&fmt, 0, sizeof(fmt));
+	fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+	if (xioctl(d->fd, VIDIOC_G_FMT, &fmt) < 0)
+		return -errno;
+	d->width = fmt.fmt.pix_mp.width;
+	d->height = fmt.fmt.pix_mp.height;
+	ret = v4l2_dec_setup_capture(d);
+	if (ret)
+		return ret;
+	d->cap_changed = 1;
+	return 0;
+}
+
 int v4l2_dec_open(struct v4l2_dec *d, const char *dev,
 		  unsigned int width, unsigned int height,
 		  unsigned int pixelformat, unsigned int cap_pixelformat)
@@ -691,14 +721,22 @@ int v4l2_dec_handle_events(struct v4l2_dec *d, int *changed)
 			 * resolution change. */
 			memset(&fmt, 0, sizeof(fmt));
 			fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
-			if (xioctl(d->fd, VIDIOC_G_FMT, &fmt) == 0 &&
-			    fmt.fmt.pix_mp.width ==
-					 d->cap_fmt.fmt.pix_mp.width &&
+			if (xioctl(d->fd, VIDIOC_G_FMT, &fmt) < 0)
+				continue;
+			if (fmt.fmt.pix_mp.width ==
+					d->cap_fmt.fmt.pix_mp.width &&
 			    fmt.fmt.pix_mp.height ==
-				    d->cap_fmt.fmt.pix_mp.height)
+					d->cap_fmt.fmt.pix_mp.height)
 				continue;
 
-			/* Re-read G_FMT inside and renegotiate CAPTURE. */
+			if (d->streaming_cap) {
+				/* Keep draining the old CAPTURE queue until its
+				 * LAST buffer; finish_drc() rebuilds CAPTURE after
+				 * the implicit drain completes. */
+				*changed = 1;
+				continue;
+			}
+			/* Not streaming CAPTURE yet (creation path). */
 			d->width = fmt.fmt.pix_mp.width;
 			d->height = fmt.fmt.pix_mp.height;
 			ret = v4l2_dec_setup_capture(d);
@@ -715,6 +753,14 @@ int v4l2_dec_dqcap(struct v4l2_dec *d, struct v4l2_dec_frame *frame)
 {
 	struct v4l2_buffer b;
 	struct v4l2_plane plane;
+	int ret;
+
+	if (d->drc_finish) {
+		ret = v4l2_dec_finish_drc(d, d->drc_last_index);
+		if (ret)
+			return ret;
+		return -EAGAIN;
+	}
 
 	memset(&b, 0, sizeof(b));
 	memset(&plane, 0, sizeof(plane));
@@ -740,8 +786,25 @@ int v4l2_dec_dqcap(struct v4l2_dec *d, struct v4l2_dec_frame *frame)
 			   b.timestamp.tv_usec * 1000ULL;
 	frame->capture_generation = d->cap_generation;
 	d->cap_queued[b.index] = 0;
-	if (b.flags & V4L2_BUF_FLAG_LAST)
+	if (b.flags & V4L2_BUF_FLAG_LAST) {
+		/* Without an explicit DEC_CMD_STOP drain this LAST is the end
+		 * of a source-change (DRC) implicit drain, not EOS.  Stop
+		 * treating it as EOS, and rebuild CAPTURE once the buffer is
+		 * drained. */
+		if (!d->draining && d->streaming_cap) {
+			if (b.m.planes[0].bytesused) {
+				/* Keep the last real picture; finish DRC on the
+				 * next dequeue. */
+				frame->flags &= ~V4L2_BUF_FLAG_LAST;
+				d->drc_finish = 1;
+				d->drc_last_index = b.index;
+				return 0;
+			}
+			ret = v4l2_dec_finish_drc(d, b.index);
+			return ret ? ret : -EAGAIN;
+		}
 		d->eos = 1;
+	}
 
 	return d->eos ? 1 : 0;
 }
@@ -829,10 +892,14 @@ int v4l2_dec_dqout(struct v4l2_dec *d)
 int v4l2_dec_flush(struct v4l2_dec *d)
 {
 	struct v4l2_decoder_cmd cmd;
+	int ret;
 
 	memset(&cmd, 0, sizeof(cmd));
 	cmd.cmd = V4L2_DEC_CMD_STOP;
-	return xioctl(d->fd, VIDIOC_DECODER_CMD, &cmd) < 0 ? -errno : 0;
+	ret = xioctl(d->fd, VIDIOC_DECODER_CMD, &cmd) < 0 ? -errno : 0;
+	if (!ret)
+		d->draining = 1;
+	return ret;
 }
 
 int v4l2_dec_stop(struct v4l2_dec *d)
@@ -863,6 +930,8 @@ int v4l2_dec_stop(struct v4l2_dec *d)
 		}
 		d->streaming_cap = 0;
 	}
+	d->draining = 0;
+	d->drc_finish = 0;
 	return ret;
 }
 
@@ -886,7 +955,7 @@ void v4l2_dec_close(struct v4l2_dec *d)
 	 * pictures) is what wedges the firmware into SESSION_INIT timeouts
 	 * until the module is reloaded; V4L2_DEC_CMD_STOP + FLAG_LAST lets
 	 * the firmware finish its current picture first. */
-	if (d->streaming && !d->eos && v4l2_dec_flush(d) == 0) {
+	if (d->streaming && d->streaming_cap && !d->eos && v4l2_dec_flush(d) == 0) {
 		int spin;
 
 		for (spin = 0; spin < 25; spin++) {

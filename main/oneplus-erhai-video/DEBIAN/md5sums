@@ -22,10 +22,10 @@ a8fe47e7aac47502d82ec73cdc7da88e  usr/src/oneplus-erhai-video/iris-vaapi/benchma
 71658f9a14342041c15a34d2de2aa67c  usr/src/oneplus-erhai-video/iris-vaapi/benchmark-results/h264-vaapi-async-v4l2.csv
 8a62e0840e96d2c7385b283bf6b02a35  usr/src/oneplus-erhai-video/iris-vaapi/benchmark-results/vp9-profile0-v4l2-vaapi.csv
 a081dce3bc4f0ed46d3d2fcc7df6836a  usr/src/oneplus-erhai-video/iris-vaapi/benchmark-results/v4l2-vaapi-report.json
-609088144ff60236cdb35e8d9429c268  usr/src/oneplus-erhai-video/iris-vaapi/src/v4l2_dec.c
+c62a3b498376edba20dbc1a497142c66  usr/src/oneplus-erhai-video/iris-vaapi/src/v4l2_dec.c
 c18f8b6f099308771f5d2427a8fc93ec  usr/src/oneplus-erhai-video/iris-vaapi/src/av1_params.c
 d73dbbcb89669166fba8131f3cd2e7ff  usr/src/oneplus-erhai-video/iris-vaapi/src/iris_surface_fence.h
-ee7a8f509cf7dac69363cade7de3681c  usr/src/oneplus-erhai-video/iris-vaapi/src/decode.c
+68828b84effe9f89bed5f4d8361511d8  usr/src/oneplus-erhai-video/iris-vaapi/src/decode.c
 1ee295799c4a548cad4e556d5e1e8ec3  usr/src/oneplus-erhai-video/iris-vaapi/src/av1_bits.h
 d46c678fa81c79a13ffa8f63b0ae8603  usr/src/oneplus-erhai-video/iris-vaapi/src/dma_heap.h
 0516b81e662046c159ab43f08919de00  usr/src/oneplus-erhai-video/iris-vaapi/src/hevc_slice_rewrite.h
@@ -38,7 +38,7 @@ b2fa55d4a453273fe11954fd846c3f01  usr/src/oneplus-erhai-video/iris-vaapi/src/hev
 e9a68702a63531d900be3be0de7e62ee  usr/src/oneplus-erhai-video/iris-vaapi/src/hevc_params.c
 eaf7caf135a1098a7e62932305906208  usr/src/oneplus-erhai-video/iris-vaapi/src/av1_bits.c
 8259410d2a8994cee28e7d0cf1fb4f95  usr/src/oneplus-erhai-video/iris-vaapi/src/h264_params.h
-20c205c849d56efa22247b5c778b23ee  usr/src/oneplus-erhai-video/iris-vaapi/src/v4l2_dec.h
+9e86cc87b9d1c4abbe97691c9f1a5568  usr/src/oneplus-erhai-video/iris-vaapi/src/v4l2_dec.h
 ad23574e84b657cb1545cc63a5c7f0c2  usr/src/oneplus-erhai-video/iris-vaapi/src/h264_params.c
 96061397e36df3e050e813a65eadb361  usr/src/oneplus-erhai-video/iris-vaapi/src/vk_copy.c
 0132d0f548d33a7e4f9a3fd66a8ca5a1  usr/src/oneplus-erhai-video/iris-vaapi/Makefile
@@ -90,5 +90,5 @@ b0612c18cd3581c193e77db6865f44bc  usr/src/oneplus-erhai-video/iris-vaapi/tools/9
 508e77c8276920cba9a4fc76b1638544  usr/src/oneplus-erhai-video/iris-vaapi/VENDORED.md
 a9fe9fc072a2b9ea3ccd646666c6423d  usr/src/oneplus-erhai-video/iris-vaapi/erhai-changes-vs-upstream.patch
 d026761a1be016470ad39729f0022518  usr/src/oneplus-erhai-video/iris-vaapi/.github/workflows/build.yml
-aefcaffd83b90dd9f62ccfc4f3073702  usr/lib/aarch64-linux-gnu/dri/iris_drv_video.so
+9429290dcc6aa3c4413851ae8342c878  usr/lib/aarch64-linux-gnu/dri/iris_drv_video.so
 9fbab484f3e190602085481805f79c39  usr/share/doc/oneplus-erhai-video/README

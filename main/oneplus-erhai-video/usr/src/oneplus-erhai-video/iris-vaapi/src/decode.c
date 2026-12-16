@@ -1896,9 +1896,21 @@ iris_decode_flush_impl(struct iris_decode_ctx *ctx)
 		}
 		DBG("[flush] got ts=%llu flags=0x%x\n",
 		    (unsigned long long)frame.timestamp, frame.flags);
-		if (frame.bytesused && assign_frame(ctx, &frame) < 0) {
-			ctx->fatal_error = -EIO;
-			return ctx->fatal_error;
+		if (frame.bytesused) {
+			if (assign_frame(ctx, &frame) < 0) {
+				ctx->fatal_error = -EIO;
+				return ctx->fatal_error;
+			}
+		} else if (ret != 1) {
+			/* Payload-less firmware return during drain: recycle
+			 * the CAPTURE buffer instead of dropping it, or the
+			 * queue starves before LAST. */
+			ret = v4l2_dec_qcap_idx(&ctx->dec, frame.index);
+			if (ret) {
+				ctx->fatal_error = ret;
+				return ret;
+			}
+			ret = 0;
 		}
 		if (ret == 1)
 			break;
@@ -1955,8 +1967,15 @@ recover_stalled_target(struct iris_decode_ctx *ctx, VASurfaceID id)
 				return ret;
 			DBG("[stall] got ts=%llu flags=0x%x\n",
 			    (unsigned long long)frame.timestamp, frame.flags);
-			if (frame.bytesused && assign_frame(ctx, &frame) < 0)
-				return -EIO;
+			if (frame.bytesused) {
+				if (assign_frame(ctx, &frame) < 0)
+					return -EIO;
+			} else if (ret != 1) {
+				ret = v4l2_dec_qcap_idx(&ctx->dec, frame.index);
+				if (ret)
+					return ret;
+				ret = 0;
+			}
 			if (ret == 1)
 				break;	/* FLAG_LAST */
 		}
