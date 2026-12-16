@@ -1,5 +1,5 @@
 Package: oneplus-erhai-video
-Version: 1.17-test-02
+Version: 1.18
 Section: video
 Priority: optional
 Architecture: arm64
@@ -148,3 +148,14 @@ Description: Hardware video decoding for the OnePlus Pad 3 (erhai, SM8750)
  (src/qcom-gpu/iris.c), as exercised by the OnePlus Pad 2 Pro WOA project
  (github.com/zlj857857-alt/onepluspad-2pro-woa); no code was copied
  verbatim.
+ 1.18 (2026-12-16): YouTube VP9 playback stability and DRC hardening.  The
+ driver no longer treats the ~330 ms gaps of Chromium's chunked VP9 submission
+ as seeks (the threshold is raised to 500 ms), skips VP9 hidden altref frames
+ (which produce no displayed output) in the keyframe/seek barrier waits, and
+ after an EOS recovery skips non-key frames instead of reopening the firmware
+ session on an inter frame.  This fixes the playback reset/hang on long
+ YouTube 360p VP9 streams.  Includes the 1.17-test-01 fix: payload-less
+ capture buffers returned during resolution change or drain are requeued, and
+ the DRC LAST marker no longer marks the V4L2 session permanently EOS, so
+ H.264/VP9 dynamic-resolution streams decode through the change without
+ stalling.
