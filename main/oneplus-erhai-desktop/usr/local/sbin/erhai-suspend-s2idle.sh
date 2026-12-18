@@ -151,11 +151,32 @@ say() { echo "[$(date +%T) up=$(cut -d' ' -f1 /proc/uptime)] $*"; \
 kmsg() { echo "erhai-suspend: $*" > /dev/kmsg 2>/dev/null; }
 # systemd-suspend.service is overridden to run THIS harness directly, so the
 # stock /usr/lib/systemd/system-sleep hooks never run.  Call the sleep-policy
-# hook (wake ledger + optional BT gating) around the actual suspend here.
+# hook (wake ledger + optional BT gating) around the actual suspend here; the
+# USB re-arm hook (91) is started from STEP6 via usb_rearm_post().
 sleep_policy() {
     local p=${ERHAI_SLEEP_POLICY:-/usr/lib/systemd/system-sleep/90-erhai-sleep-policy}
     [ -x "$p" ] || return 0
     "$p" "$1" suspend >/dev/null 2>&1 || say "sleep-policy $1 failed rc=$?"
+    return 0
+}
+# 91-erhai-usb-rearm (post-resume ADSP OTG re-arm): the udev rule only fires on
+# a host-session DETACH edge, which does not exist when the port comes through
+# the sleep with attach detection dead (dwc3 stuck at device, no xhci host, the
+# next plug invisible - a powered disk never spins until a reboot).  The hook
+# gates itself on no-host / no-DP / no-charger and calls `erhai-otg-rearm.sh
+# restart`; run it in its own transient unit (like erhai-wifi-rescan.service)
+# because the restart sleeps several seconds in the dead state and the exit of
+# THIS unit is what wakes NetworkManager.
+usb_rearm_post() {
+    local p=${ERHAI_USB_REARM:-/usr/lib/systemd/system-sleep/91-erhai-usb-rearm}
+    [ -x "$p" ] || { say "STEP6 usb-rearm skipped (hook not installed: $p)"; return 0; }
+    if systemd-run --unit=erhai-usb-rearm-post --collect \
+            --description="erhai post-resume USB re-arm" \
+            "$p" post suspend >/dev/null 2>&1; then
+        say "STEP6 usb-rearm hook started (post-resume ADSP OTG re-arm)"
+    else
+        say "STEP6 usb-rearm hook FAILED to start"
+    fi
     return 0
 }
 # live pm_test selection (the BRACKETED entry of /sys/power/pm_test).  Read out at
@@ -633,6 +654,7 @@ say "STEP6 display on -> $("$TOGGLE" on 2>&1; echo rc=$?)"
 # the display held the screen back by that long; the rebind is independent, so
 # the panel comes first and the devices re-enumerate on their own.
 usb_restore
+usb_rearm_post
 # Sensors restart asynchronously while the panel settles (step 4d rationale:
 # only after the panel is restored, which it is now).
 ssc_restore
