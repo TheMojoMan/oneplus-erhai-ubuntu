@@ -1,5 +1,5 @@
 Package: oneplus-erhai-desktop
-Version: 2.42-test-01
+Version: 2.43
 Section: utils
 Priority: optional
 Architecture: all
@@ -503,3 +503,10 @@ Description: Desktop glue for the OnePlus Pad 3 (erhai)
  pending, and `reassert --cycle` suppresses the detectors for 4 s so its own
  round trip cannot start the next cycle.  Worth ~1 W: an erased blank was what
  turned an 0.8 W dark-awake pad into a 1.9 W night.
+ 2.43 actually runs the RESUME USB RE-ARM: 2.41 shipped the 91-erhai-usb-rearm
+ hook, but the systemd-suspend.service override runs erhai-suspend-s2idle.sh
+ directly, so the stock /usr/lib/systemd/system-sleep hooks never ran and 91
+ had no caller (measured 2026-12-18: port dead all boot, WD Elements 5 TB did
+ not spin until a manual restart).  The harness now starts the hook from STEP6
+ after usb_restore, in its own transient unit like the wifi rescan helper so
+ its settle/restart never delays the unit exit that wakes NetworkManager.
